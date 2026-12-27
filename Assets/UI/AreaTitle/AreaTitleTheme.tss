@@ -1,0 +1,7 @@
+/* Unity's built-in runtime theme, which provides the default font. */
+@import url("unity-theme://default");
+
+/* The game's font, inherited by all UI Toolkit text that uses this theme. */
+:root {
+    -unity-font-definition: url("../../Fonts/Resources/GrenzeGotisch-Medium.ttf");
+}

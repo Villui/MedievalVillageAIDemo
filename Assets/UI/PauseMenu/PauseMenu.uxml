@@ -1,0 +1,30 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="PauseMenu.uss" />
+    <ui:VisualElement name="pause-overlay">
+        <ui:VisualElement name="main" class="menu-card">
+            <ui:Label text="Game paused" class="title" />
+            <ui:Button name="resume" text="Resume" />
+            <ui:Button name="open-settings" text="Settings" />
+            <ui:Button name="quit" text="Quit" />
+        </ui:VisualElement>
+        <ui:VisualElement name="settings" class="menu-card">
+            <ui:Label text="Settings" class="title" />
+            <ui:VisualElement class="volume-row">
+                <ui:Label text="Master" class="channel" />
+                <ui:SliderInt name="master" low-value="0" high-value="100" />
+                <ui:Label name="master-value" class="percent" text="100%" />
+            </ui:VisualElement>
+            <ui:VisualElement class="volume-row">
+                <ui:Label text="Music" class="channel" />
+                <ui:SliderInt name="music" low-value="0" high-value="100" />
+                <ui:Label name="music-value" class="percent" text="100%" />
+            </ui:VisualElement>
+            <ui:VisualElement class="volume-row">
+                <ui:Label text="SFX" class="channel" />
+                <ui:SliderInt name="sfx" low-value="0" high-value="100" />
+                <ui:Label name="sfx-value" class="percent" text="100%" />
+            </ui:VisualElement>
+            <ui:Button name="back" text="Back" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

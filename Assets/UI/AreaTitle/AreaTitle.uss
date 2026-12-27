@@ -1,0 +1,28 @@
+/* Covers the screen and centres its children horizontally. */
+.screen {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+}
+
+/* The text itself. It is invisible until the "visible" class is added. */
+.area-name {
+    margin-top: 60px;
+    font-size: 63px;
+    /* Worn, grimy letters. Strength is set on GrimeText.mat. */
+    -unity-material: url("GrimeText.mat");
+    color: rgb(255, 255, 255);
+    -unity-text-outline-color: rgb(0, 0, 0);
+    -unity-text-outline-width: 2px;
+    text-shadow: 0 4px 8px rgba(0, 0, 0, 0.8);
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: 1s;
+}
+
+.area-name.visible {
+    opacity: 1;
+}

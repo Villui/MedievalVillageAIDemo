@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The big area name at the top centre of the screen. -->
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="AreaTitle.uss" />
+    <ui:VisualElement class="screen" picking-mode="Ignore">
+        <ui:Label name="area-name" class="area-name" text="Area name" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

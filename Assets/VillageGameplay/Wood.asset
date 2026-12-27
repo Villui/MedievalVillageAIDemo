@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a070580b366d72e489d7292f881c7b16, type: 3}
+  m_Name: Wood
+  m_EditorClassIdentifier: Assembly-CSharp::WoodResource
+  displayName: Logs
+  logModel: {fileID: 8472161270195635358, guid: 8f4c38b71b424938b7f952ab33af0712, type: 3}
+  pickupDelay: 0.5
+  flightSeconds: 0.32
+  staggerSeconds: 0.026
+  arcHeight: 0.65

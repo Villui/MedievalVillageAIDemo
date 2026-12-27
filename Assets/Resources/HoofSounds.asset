@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bcbedaa4054c465faaa96721a78e987a, type: 3}
+  m_Name: HoofSounds
+  m_EditorClassIdentifier: 
+  strides:
+  - hooves:
+    - {fileID: 8300000, guid: 278005c8b7b82c24382d2185b56a06b3, type: 3}
+    - {fileID: 8300000, guid: fa42d9ead85f46143ba69867ddd16b09, type: 3}
+    - {fileID: 8300000, guid: 6e0c4b9c0baf73b45a00d11228f83d63, type: 3}
+  - hooves:
+    - {fileID: 8300000, guid: 8e33091bcd1e49a46a52e33501671484, type: 3}
+    - {fileID: 8300000, guid: c3a5da06720227d40a5bed030b960963, type: 3}
+    - {fileID: 8300000, guid: 4fa4634d4a6329740a3a1a97effe5617, type: 3}
+  - hooves:
+    - {fileID: 8300000, guid: 2ebdecada6395194ea4aec3ff86c0137, type: 3}
+    - {fileID: 8300000, guid: 9ef0bb6350c42a042aa6750c6a1da5a8, type: 3}
+    - {fileID: 8300000, guid: 5a2583a2436441041b708ad53f06c94e, type: 3}
+  - hooves:
+    - {fileID: 8300000, guid: 4d2a9a030c9e06d48ae670b319c56a05, type: 3}
+    - {fileID: 8300000, guid: fbe42205a68ce3440a140b5c242652c5, type: 3}
+    - {fileID: 8300000, guid: c44e6ac5f94eefa46ac3dc61c8d3d402, type: 3}
+  output: {fileID: 6106154604989219623, guid: b6c0a9df1adaacb43bd83aa71132e6e6, type: 2}
+  walkVolume: 0.35
+  runVolume: 0.6

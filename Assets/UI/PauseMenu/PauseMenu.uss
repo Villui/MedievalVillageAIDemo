@@ -1,0 +1,101 @@
+#pause-overlay {
+    --gold: rgb(245, 194, 107);
+    --paper: rgb(255, 242, 214);
+    --bronze: rgb(112, 87, 59);
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(5, 4, 6, 0.6);
+    color: var(--paper);
+    -unity-font-definition: url("../../Fonts/Resources/GrenzeGotisch-Medium.ttf");
+    font-size: 32px;
+}
+
+.menu-card {
+    width: 460px;
+    max-width: 94%;
+    padding: 28px 44px 38px 44px;
+    border-radius: 8px;
+    border-color: var(--gold);
+    border-width: 3px;
+    background-color: rgba(17, 16, 16, 0.97);
+}
+
+#settings {
+    display: none;
+    width: 670px;
+}
+
+.title {
+    color: var(--gold);
+    font-size: 50px;
+    -unity-text-align: middle-center;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--bronze);
+}
+
+.menu-card Button {
+    height: 66px;
+    margin: 7px 0;
+    font-size: 32px;
+    color: var(--paper);
+    background-image: none;
+    background-color: rgb(29, 25, 23);
+    border-color: var(--bronze);
+    border-width: 2px;
+    border-radius: 6px;
+}
+
+.menu-card Button:focus, .menu-card Button:hover {
+    color: var(--gold);
+    border-color: var(--gold);
+    background-color: rgb(52, 41, 31);
+}
+
+.menu-card Button:active {
+    background-color: var(--gold);
+    color: rgb(27, 21, 17);
+}
+
+.volume-row {
+    flex-direction: row;
+    align-items: center;
+    height: 74px;
+}
+
+.channel { width: 120px; }
+.percent {
+    width: 88px;
+    color: var(--gold);
+    -unity-text-align: middle-right;
+}
+.volume-row SliderInt {
+    flex-grow: 1;
+    min-width: 60px;
+    height: 42px;
+    margin: 0 10px;
+}
+.volume-row .unity-base-slider__tracker {
+    height: 8px;
+    background-color: var(--bronze);
+    border-width: 0;
+    border-radius: 4px;
+}
+.volume-row .unity-base-slider__dragger {
+    width: 22px;
+    height: 28px;
+    border-radius: 5px;
+    border-color: var(--bronze);
+    background-color: var(--gold);
+}
+.volume-row SliderInt:focus .unity-base-slider__dragger,
+.volume-row SliderInt:hover .unity-base-slider__dragger {
+    background-color: var(--paper);
+}
+#back { margin-top: 24px; }
