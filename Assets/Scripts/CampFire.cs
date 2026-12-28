@@ -169,7 +169,7 @@ public sealed class CampFire : MonoBehaviour
     }
 
     // A teardrop one unit tall with its foot at the origin, round below and pointed above.
-    static Mesh Tongue()
+    internal static Mesh Tongue()
     {
         const int sides = 10, rings = 12;
         var points = new Vector3[(sides + 1) * (rings + 1)];

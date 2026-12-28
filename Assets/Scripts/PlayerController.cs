@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 [RequireComponent(typeof(CharacterController), typeof(Rigidbody))]
 [RequireComponent(typeof(PlayerEquipment))]
 [DisallowMultipleComponent]
-public class PlayerController : MonoBehaviour
+public partial class PlayerController : MonoBehaviour
 {
     public enum MovementState { Walking, Running }
     public MovementState State { get; private set; }
@@ -85,14 +85,17 @@ public class PlayerController : MonoBehaviour
 
     [Header("Opening ride")]
     [SerializeField] bool startInCart = true;
+    VillagePopulation population;
     VillageWagon wagon;
     bool passenger;
     float arrivalZoom;
 
     void Start()
     {
+        population = GetComponent<VillagePopulation>();
         if (!startInCart || gameObject.scene.name != "VikingVillage" ||
-            !TryGetComponent<VillagePopulation>(out var village)) return;
+            !population) return;
+        var village = population;
         var convoy = new GameObject("Campsite carriage");
         SceneManager.MoveGameObjectToScene(convoy,gameObject.scene);
         wagon = convoy.AddComponent<VillageWagon>();
@@ -103,6 +106,7 @@ public class PlayerController : MonoBehaviour
         }
         motor.enabled=false;
         equipment.Stow(true);
+
         village.Arrival = wagon;
         passenger=true;
         arrivalZoom=1.35f;
@@ -119,7 +123,7 @@ public class PlayerController : MonoBehaviour
             aimYaw=wagon.PassengerYaw;
             if (wagon.Riding)
             {
-                if (wagon.Blend >= 1) dialogue.Ride(transform, wagon.Driver, aimYaw);
+                if (wagon.Blend >= 1) dialogue.Ride(transform, wagon.Driver, aimYaw, wagon.RideDelta);
                 else if (dialogue.Active) dialogue.Close();
                 dialogue.RideGlances(out wagon.PassengerLook,out wagon.DriverLook);
                 return;
@@ -127,6 +131,7 @@ public class PlayerController : MonoBehaviour
         }
         dialogue.Close();
         passenger=false;
+        dialogue.Quest.Arrive(population.AxeTrader,equipment);
         motor.enabled=true;
         if (water) Physics.IgnoreCollision(motor,water,true);
         HouseInterior.RefreshDoorContacts(motor);
@@ -146,6 +151,7 @@ public class PlayerController : MonoBehaviour
     private void OnDestroy()
     {
         if (wagon) Destroy(wagon.gameObject);
+        dialogue.Quest.Dispose();
         visibility?.Dispose();
         if (effects) Destroy(effects.gameObject);
         rideZoom=mountZoom=0;
@@ -285,7 +291,7 @@ public class PlayerController : MonoBehaviour
         float best=1.85f;
         foreach(var h in VillageHorse.Active)
         {
-            if(!h || h.gameObject.scene!=gameObject.scene) continue;
+            if(!h || h.Arriving || h.Responding || h.gameObject.scene!=gameObject.scene) continue;
             float distance=Vector3.Distance(h.transform.position,transform.position);
             if(distance>=best || !Faces(h.transform.position))continue;
             Vector3 from=transform.position+Vector3.up*.92f;
@@ -513,6 +519,7 @@ public class PlayerController : MonoBehaviour
                 + Vector3.up * (.44f * 4f * hop * (1f - hop));
             if (hop >= 1 && leaving)
             {
+                dialogue.Quest.LandedByBoat(hopEnd);
                 aboard = null;
                 motor.enabled = true;
                 Physics.IgnoreCollision(motor, water, true);
@@ -722,12 +729,74 @@ public class PlayerController : MonoBehaviour
     }
 
 
+    float whistleStart, whistleEnd;
+    bool Whistling => Time.time < whistleEnd;
     private readonly VillageDialogue dialogue = new();
     private void OnGUI()
     {
         if (passenger) dialogue.DrawOpeningFade();
+#if DEBUG
+        DrawShortcutNote();
+#endif
         if (!pauseMenu || !pauseMenu.BlocksInput)
             dialogue.Draw(horse && horse.ShowRoadWarning ? "Horses are not allowed in this area" : null);
+    }
+
+    // Picking a plant: step up to it, then one second down on a knee and up again.
+    bool gathering, kneeling, taken;
+    float gatherClock;
+    Vector3 gatherPoint;
+
+    void StartGather(Vector3 point)
+    {
+        gathering = true;
+        kneeling = taken = false;
+        gatherClock = 0;
+        gatherPoint = point;
+        planarVelocity = Vector3.zero;
+        lookAhead = 0;
+        State = MovementState.Walking;
+    }
+
+    void Gather()
+    {
+        float dt = Time.deltaTime;
+        gatherClock += dt;
+        Vector3 to = Vector3.ProjectOnPlane(gatherPoint - transform.position, Vector3.up);
+        float distance = to.magnitude;
+        if (distance > .05f)
+            // Turned a little past it, so the plant lies in front of the reaching hand.
+            aimYaw = Mathf.MoveTowardsAngle(aimYaw, Quaternion.LookRotation(to).eulerAngles.y
+                + (equipment.GatherLeft ? 14 : -14), 540 * dt);
+        Vector3 travel = Vector3.zero;
+        if (!kneeling)
+        {
+            // Close enough to reach. Give up walking after a moment if something is in the way.
+            if (distance > .52f && gatherClock < 1.2f)
+                travel = to / distance * Mathf.Min(walkSpeed * dt, distance - .5f);
+            else if (Mathf.Abs(Mathf.DeltaAngle(legs.Facing, aimYaw)) < 8 || gatherClock > 1.2f)
+            {
+                kneeling = true;
+                gatherClock = 0;
+            }
+        }
+        else
+        {
+            if (!taken && gatherClock >= VillageLegs.GraspTime)
+            {
+                dialogue.Quest.Collect();
+                taken = true;
+            }
+            if (gatherClock >= VillageLegs.GatherTime) gathering = false;
+        }
+        if (water) travel = SafeTravel(travel);
+        verticalSpeed = motor.isGrounded ? -2f : verticalSpeed + Physics.gravity.y * dt;
+        motor.Move(travel + Vector3.up * (verticalSpeed * dt));
+    }
+
+    void PoseGather()
+    {
+        if (kneeling) equipment.GatherPose(legs, gatherPoint, gatherClock);
     }
 
     // Preview and activation share the same priority, range and facing checks.
@@ -735,6 +804,24 @@ public class PlayerController : MonoBehaviour
     {
         if (TryLadder(pressed)) return true;
         if (tower) return false;
+        if (motor.isGrounded && !equipment.Guard && immersion < .05f)
+        {
+            if (population && population.FacingTrader(transform.position,aimYaw))
+            {
+                var trader = population.Merchant;
+                if (!pressed) dialogue.Prompt = trader.Introduced ? "E   ·   Trade" : "E   ·   Talk to market trader";
+                else if (trader.Introduced) equipment.OpenShop(dialogue.Quest);
+                else dialogue.StartConversation(transform,trader,aimYaw);
+                return true;
+            }
+            var prompt = dialogue.Quest.Interact(transform.position, aimYaw, pressed);
+            if (prompt != null)
+            {
+                if (!pressed) dialogue.Prompt = prompt;
+                else StartGather(dialogue.Quest.PickPoint);
+                return true;
+            }
+        }
         if (Mount(pressed)) return true;
         var door = HouseInterior.FindDoor(motor, aimYaw);
         if (!door) return Board(pressed);
@@ -750,19 +837,25 @@ public class PlayerController : MonoBehaviour
         // Inventory and conversations already use Escape to close their own panels.
         bool pauseKey = !equipment.Open && (passenger || !dialogue.Active) && keys != null && keys.escapeKey.wasPressedThisFrame;
         if (pauseMenu.HandleInput(pauseKey) || Time.deltaTime <= 0) return;
+#if DEBUG
+        if (TestShortcut(keys)) return;
+#endif
         if (passenger) { FollowCart(); return; }
+        dialogue.Quest.RefreshResources();
         if (horse) { Ride(keys); return; }
         if (aboard != null) { Row(keys); return; }
         if (climbing) { MoveOnLadder(keys); return; }
-        equipment.Stow(false);
+        if (gathering) { Gather(); return; }
+        equipment.Stow(Whistling && equipment.HasPickaxe);
         bool inputCaptured = dialogue.Active;
         if (inputCaptured) dialogue.Advance(keys, transform);
-        else if (!equipment.Menu(keys))
+        else if (Whistling || !equipment.Menu(keys))
         {
-            if (!equipment.Attacking) UpdateAim();
+            // Track the camera continuously. Only the current strike uses the committed yaw.
+            UpdateAim();
             bool sprint = keys != null && (keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed)
                 && (keys.wKey.isPressed || keys.aKey.isPressed || keys.sKey.isPressed || keys.dKey.isPressed);
-            inputCaptured = !tower && motor.isGrounded && immersion < .05f && !sprint &&
+            inputCaptured = !Whistling && !tower && motor.isGrounded && immersion < .05f && !sprint &&
                 State == MovementState.Walking && !equipment.Guard && Mouse.current?.rightButton.isPressed != true &&
                 dialogue.TryStart(transform, keys, aimYaw);
         }
@@ -780,12 +873,23 @@ public class PlayerController : MonoBehaviour
             motor.Move(Vector3.up * (verticalSpeed * Time.deltaTime));
             return;
         }
-        if (!equipment.Attacking && dialogue.Prompt == null)
+        if (keys != null && keys.zKey.wasPressedThisFrame && dialogue.Quest.Bracken &&
+            !equipment.Guard && !tower && motor.isGrounded)
+        {
+            float duration = dialogue.Quest.Bracken.Whistle(transform);
+            if (duration > 0)
+            {
+                whistleStart = Time.time;
+                whistleEnd = whistleStart + .32f + duration + .31f;
+            }
+        }
+
+        if (!Whistling && !equipment.Attacking && dialogue.Prompt == null)
         {
             bool pressed = keys != null && keys.eKey.wasPressedThisFrame;
             if (Interact(pressed) && pressed) return;
         }
-        equipment.Combat(aimYaw);
+        if (!Whistling) equipment.Combat(aimYaw);
         Vector2 input = Vector2.zero;
         if (keys != null)
         {
@@ -855,7 +959,7 @@ public class PlayerController : MonoBehaviour
     {
         if (pauseMenu.BlocksInput) return;
         if (aboard && hop >= 1f && !leaving) transform.position = aboard.Seat;
-        equipment.Stow(passenger || aboard != null || climbing || horse);
+        equipment.Stow(passenger || aboard != null || climbing || horse || (Whistling && equipment.HasPickaxe));
         // Apply the pose after the prefab's idle animation. Camera stays on the root.
         if (passenger) wagon.SeatPassenger(legs);
         else if (horse) PoseOnHorse();
@@ -868,11 +972,20 @@ public class PlayerController : MonoBehaviour
         else
         {
             legs.AttackWeight = equipment.AttackWeight;
-            legs.Pose(aimYaw, equipment.Guard || dialogue.Active ? 4f : turnThreshold, motor.isGrounded,
+            legs.Pose(equipment.Facing(aimYaw), equipment.Guard || dialogue.Active ? 4f : turnThreshold, motor.isGrounded,
                 Vector3.ProjectOnPlane(motor.velocity, Vector3.up), walkSpeed, runSpeed, immersion, duck);
-            equipment.Pose(legs, aimYaw);
+            if (!Whistling || !equipment.HasPickaxe) equipment.Pose(legs, aimYaw);
+            if (gathering) PoseGather();
+            if (Whistling)
+            {
+                float weight = Mathf.SmoothStep(0,1,(Time.time-whistleStart)/.32f) *
+                    Mathf.SmoothStep(0,1,(whistleEnd-Time.time)/.31f);
+                equipment.WhistlePose(legs,aimYaw,weight);
+            }
         }
 
+        equipment.PositionLantern(horse, horse ? SaddleWeight : 0f, aboard,
+            aboard ? Mathf.SmoothStep(0, 1, leaving ? 1f-hop : hop) : 0f);
         // Only smooth the look-ahead. The original anchor follows the player immediately.
         Vector3 facing = Quaternion.Euler(0f, aimYaw, 0f) * Vector3.forward;
         Transform rig = view.transform;
@@ -908,6 +1021,7 @@ public class PlayerController : MonoBehaviour
         if (horse) rig.position += (horse.CameraBase + Vector3.up*1.38f - horse.Seat)
             * SaddleWeight;
         visibility ??= new VillageVisibility(transform);
+        dialogue.Quest.Mark(view);
         visibility.Update(transform, view, tower, passenger || aboard != null || (horse && SaddleWeight > .5f));
     }
 }
@@ -921,6 +1035,7 @@ internal sealed partial class VillageLegs
     // Called with the foot position each time a walking step touches down.
     internal System.Action<Vector3> Landed;
     readonly Transform socketL, socketR;
+    readonly Quaternion headFrame;
     System.Collections.Generic.List<(Transform bone, Quaternion closed)> reinFingers;
     readonly Transform leftIndex, rightIndex, leftPinky, rightPinky;
     float armPhase, elbowPhase, motion;
@@ -956,6 +1071,7 @@ internal sealed partial class VillageLegs
         chest = Bone("Chest_M");
         neck = Bone("Neck_M");
         head = Bone("Head_M");
+        headFrame = Quaternion.Inverse(head.rotation)*root.rotation;
         leftArm = Bone("Shoulder_L");
         rightArm = Bone("Shoulder_R");
         leftElbow = Bone("Elbow_L");
@@ -1280,7 +1396,32 @@ internal sealed partial class VillageLegs
 
 
     // The masked clip controls the weapon arm. Fade out carry IK during the swing.
-    public void Wield(float yaw, float guard, float phase, Transform axe, Transform lamp, bool mirrored, bool twoHanded)
+    internal void WhistleHand(float yaw, bool left, float weight)
+    {
+        Transform wrist = left ? leftWrist : rightWrist;
+        Transform index = left ? leftIndex : rightIndex;
+        Transform pinky = left ? leftPinky : rightPinky;
+        float side = left ? -1 : 1;
+        var facing = head.rotation*headFrame;
+        Vector3 forward = facing*Vector3.forward, right = facing*Vector3.right;
+        head.rotation = Quaternion.AngleAxis(5*weight,right)*head.rotation;
+        Vector3 mouth = head.position + (forward*.166f + (facing*Vector3.up)*.011f)*scale;
+        Vector3 across = pinky.position-index.position;
+        Vector3 along = (index.position+pinky.position)*.5f-wrist.position;
+        Quaternion rest = wrist.rotation;
+        Quaternion palm = Quaternion.Inverse(rest)*Quaternion.LookRotation(along,across);
+        Vector3 reach = (Vector3.up*.55f-forward*.74f-right*(side*.46f)).normalized;
+        Quaternion pose = Quaternion.LookRotation(reach,right*side)*Quaternion.Inverse(palm);
+        Vector3 toTip = index.position-wrist.position+along.normalized*(.087f*scale)+across*.16f;
+        Vector3 goal = mouth-pose*(Quaternion.Inverse(rest)*toTip);
+        Vector3 target = Vector3.Lerp(wrist.position,goal,weight)
+            + forward*(.11f*scale*Mathf.Sin(weight*Mathf.PI));
+        Bend(left ? leftArm : rightArm,left ? leftElbow : rightElbow,wrist,
+            target,right*(side*.58f)-Vector3.up-forward*.15f);
+        wrist.rotation=Quaternion.Slerp(rest,pose,weight);
+    }
+
+    public void Wield(float yaw, float guard, float phase, Transform axe, bool mirrored, bool twoHanded)
     {
         float sign = mirrored ? -1f : 1f;
         Transform arm = mirrored ? leftArm : rightArm;
@@ -1352,15 +1493,6 @@ internal sealed partial class VillageLegs
             offWrist.rotation = assist.rotation;
             axe.SetPositionAndRotation(mid - rot * (new Vector3(-.021f,-.002f,.217f) * size), rot);
             return;
-        }
-        if (lamp)
-        {
-            Vector3 offset = new Vector3(-.25f * sign, -.36f + .17f * guard, .22f + .18f * guard + .055f * armPhase);
-            Bend(offArm, offElbow, offWrist, offArm.position + basis * offset * scale,
-                -forward - right * sign * .7f - Vector3.up);
-            // Keep the flame upright even when the wrist turns.
-            Quaternion hang = basis * Quaternion.AngleAxis(armPhase * 8f, Vector3.right);
-            lamp.SetPositionAndRotation(lamp.parent.position - hang * (Vector3.up * (.285f * lamp.lossyScale.y)), hang);
         }
         if (!axe && guard < .001f && phase == 0) return;
         Vector3 rest = new Vector3(.16f, -.4f, .21f - .07f * armPhase);
@@ -1648,6 +1780,7 @@ internal sealed partial class VillageLegs
 
     }
 }
+
 
 
 

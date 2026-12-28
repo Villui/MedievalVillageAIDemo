@@ -117,7 +117,14 @@ public sealed class VillageWagon : MonoBehaviour
         return ahead > -5.3f && ahead < 7.5f && Mathf.Abs(lane-p.z)<1.55f;
     }
 
-    void Update() => Advance(Time.deltaTime);
+    internal float RideDelta { get; private set; }
+
+    void Update()
+    {
+        // Limit one-frame jumps during loading. Keep dialogue and travel on the same clock.
+        RideDelta = Mathf.Min(Time.deltaTime, Mathf.Max(1f/30f, 1.35f*Time.smoothDeltaTime));
+        Advance(delivered ? Time.deltaTime : RideDelta);
+    }
 
     void Advance(float dt)
     {

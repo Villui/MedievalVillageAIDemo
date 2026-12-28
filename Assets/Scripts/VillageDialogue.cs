@@ -4,6 +4,8 @@ using UnityEngine.InputSystem;
 
 internal sealed class VillageDialogue
 {
+    internal readonly MainQuest Quest = new();
+    string[] conversation;
     VillageSpeaker speaker;
     internal string Prompt { get; set; }
     RenderTexture left, right;
@@ -42,20 +44,28 @@ internal sealed class VillageDialogue
     internal void DrawOpeningFade()
     {
         if (Event.current.type!=EventType.Repaint || rideTime>=VillageWagon.FadeSeconds) return;
-        float alpha=1-Mathf.SmoothStep(0,1,rideTime/VillageWagon.FadeSeconds);
+        // Keep startup rendering and the two portrait captures behind solid black.
+        const float warmup = .35f;
+        float fade = Mathf.InverseLerp(warmup, VillageWagon.FadeSeconds, rideTime);
+        float alpha=1-Mathf.SmoothStep(0,1,fade);
         var previous=GUI.color;
         GUI.color=new Color(0,0,0,alpha);
         GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);
         GUI.color=previous;
     }
-    string Current => automatic ? RideLines[line] : speaker.Lines[line];
+    string Current => automatic ? RideLines[line] : conversation[line];
 
-    internal void Ride(Transform player, Transform driver, float yaw)
+    internal void Ride(Transform player, Transform driver, float yaw, float dt)
     {
         if (!driver) { Close(); return; }
-        rideTime += Time.deltaTime;
+        rideTime += dt;
         int cue = Mathf.FloorToInt((rideTime - FirstCue) / LineTime);
-        if (cue < 0) return;
+        if (cue < 0)
+        {
+            // Bake one portrait per frame beneath the opening fade.
+            if (rideTime > .05f && (!left || !right)) CapturePair(player, driver, yaw, true);
+            return;
+        }
         if (cue >= RideLines.Length)
         {
             if (automatic) Close();
@@ -71,7 +81,7 @@ internal sealed class VillageDialogue
             line = cue;
             BeginLine();
         }
-        TypeLine(Time.deltaTime);
+        TypeLine(dt);
     }
     bool Typing => visible < Current.Length;
 
@@ -102,7 +112,7 @@ internal sealed class VillageDialogue
 
     GUIStyle text;
     readonly GUIContent labelContent = new();
-    internal bool Active => left != null;
+    internal bool Active => left != null && (automatic || speaker);
 
 
 
@@ -113,6 +123,7 @@ internal sealed class VillageDialogue
         left = right = null;
         if (speaker) speaker.Listener=null;
         speaker = null;
+        conversation = null;
         automatic = false;
         visible = 0;
         Prompt = null;
@@ -121,7 +132,7 @@ internal sealed class VillageDialogue
     internal void Advance(Keyboard keys, Transform player)
     {
         if (!speaker || !speaker.isActiveAndEnabled ||
-            (speaker.transform.position-player.position).sqrMagnitude > 9 ||
+            (speaker.transform.position-player.position).sqrMagnitude > (speaker.Trader ? 16f : 9f) ||
             (keys != null && keys.escapeKey.wasPressedThisFrame))
         {
             Close();
@@ -131,7 +142,16 @@ internal sealed class VillageDialogue
             || Mouse.current?.leftButton.wasPressedThisFrame == true)
         {
             if (Typing) Reveal(Current.Length);
-            else if (++line >= speaker.Lines.Length) Close();
+            else if (++line >= conversation.Length)
+            {
+                if (speaker.Trader)
+                {
+                    speaker.Introduced = true;
+                    player.GetComponent<PlayerEquipment>().OpenShop(Quest);
+                }
+                else Quest.Finish(speaker, conversation);
+                Close();
+            }
             else BeginLine();
             return;
         }
@@ -155,20 +175,30 @@ internal sealed class VillageDialogue
             Prompt = nearby.Prompt;
             return false;
         }
-        line = 0;
-        speaker = nearby;
-        if (speaker.Seated) speaker.Listener=player;
-        BeginLine();
-        CapturePair(player, speaker.transform, yaw);
+        StartConversation(player,nearby,yaw);
         return true;
     }
 
-    void CapturePair(Transform player, Transform partner, float yaw)
+    internal void StartConversation(Transform player, VillageSpeaker nearby, float yaw)
+    {
+        line = 0;
+        speaker = nearby;
+        conversation = Quest.Conversation(nearby);
+        speaker.Listener=player;
+        BeginLine();
+        CapturePair(player, speaker.transform, yaw);
+    }
+
+    void CapturePair(Transform player, Transform partner, float yaw, bool warming = false)
     {
         try
         {
-            left = VillagePortrait.Capture(player, yaw-player.eulerAngles.y+18);
-            right = VillagePortrait.Capture(partner,automatic ? 40 : -18);
+            if (!left)
+            {
+                left = VillagePortrait.Capture(player, yaw-player.eulerAngles.y+18);
+                if (warming) return;
+            }
+            if (!right) right = VillagePortrait.Capture(partner,(automatic || warming) ? 40 : -18);
         }
         catch
         {
@@ -189,6 +219,7 @@ internal sealed class VillageDialogue
 
     internal void Draw(string notice = null)
     {
+        Quest.Draw();
         if (Event.current.type != EventType.Repaint || (!Active && Prompt == null && notice == null)) return;
         text ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter,
             wordWrap = true, richText = true, font = GameFont.Regular };
@@ -216,7 +247,7 @@ internal sealed class VillageDialogue
             Portrait(781,right,!player);
             Label(new Rect(174,3,592,39),player ? "You" : automatic ? VillageSpeaker.CoachName : speaker.Name,26,Gold);
             Label(new Rect(176,42,588,86),displayed,26,Paper);
-            if (!automatic) Label(new Rect(170,129,600,34),Typing ? "E   Show full line      ·      Esc   Leave" : line+1 == speaker.Lines.Length ?
+            if (!automatic) Label(new Rect(170,129,600,34),Typing ? "E   Show full line      ·      Esc   Leave" : line+1 == conversation.Length ?
                 "E   Finish" : "E   Continue      ·      Esc   Leave",19,Gold);
         }
         GUI.matrix = old;

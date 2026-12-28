@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 [DefaultExecutionOrder(-50)]
 [RequireComponent(typeof(CharacterController))]
-public sealed class VillageHorse : MonoBehaviour
+public sealed partial class VillageHorse : MonoBehaviour
 {
     public AnimationClip idle, walk, run, turnLeft, turnRight, backward;
     public Transform chest, back;
@@ -28,7 +28,63 @@ public sealed class VillageHorse : MonoBehaviour
     internal float Steering => Mathf.SmoothStep(0,1,Mathf.Abs(bank))*Mathf.Sign(bank);
 
     // Remove only our additive turn before the next animation evaluation.
-    void Update() => RestoreHead();
+    internal bool Arriving { get; private set; }
+    Transform recipient;
+    float blockedTime;
+    const float WestRoad = 121.3f;
+
+    internal static VillageHorse SendBracken(Transform rider)
+    {
+        var ground = GameObject.Find("Landscape/Plane_05")?.GetComponent<MeshCollider>();
+        var prefab = Resources.Load<VillageHorse>("Mounts/Chestnut");
+        if (!ground || !prefab ||
+            !ground.Raycast(new Ray(new Vector3(-33f,6f,WestRoad),Vector3.down),out var hit,12f))
+        {
+            Debug.LogError("Missing Bracken or the west approach to the village.");
+            return null;
+        }
+        var horse = Instantiate(prefab,hit.point,Quaternion.Euler(0,90,0),
+            new InstantiateParameters { scene = rider.gameObject.scene });
+        horse.name = "Bracken";
+        horse.recipient = rider;
+        horse.Arriving = true;
+        horse.Align(hit.normal);
+        return horse;
+    }
+
+    void Update()
+    {
+        RestoreHead();
+        if (!Arriving || Time.deltaTime <= 0) return;
+        if (summon) AnswerCall(Time.deltaTime);
+        else WalkFromGate(Time.deltaTime);
+    }
+
+    // Follow the cart lane through the gate, then approach the watchman's side of the road.
+    void WalkFromGate(float dt)
+    {
+        Vector3 p = transform.position;
+        Vector3 player = recipient ? recipient.position : new Vector3(-9,0,119.35f);
+        float endX = Mathf.Clamp(player.x-1.25f,-12f,-9.6f);
+        float endZ = Mathf.Clamp(player.z,120.45f,122f);
+        Vector3 goal = p.x < -16f ? new Vector3(-14,p.y,WestRoad) : new Vector3(endX,p.y,endZ);
+        Vector3 gap = goal-p;
+        float clearance = Vector3.ProjectOnPlane(player-p,Vector3.up).magnitude-1.7f;
+        float remaining = Mathf.Min(endX-p.x,clearance);
+        float pace = Mathf.Clamp(remaining*2.7f,0,1.65f);
+        float steer = Mathf.Clamp(Vector3.SignedAngle(transform.forward,gap,Vector3.up)/25f,-1,1);
+        if (remaining < .12f || blockedTime > 1f) { pace=0; steer=0; }
+        Step(steer,pace,1.65f,6f,dt);
+        if (pace>0 && transform.position.x-p.x < dt*.06f) blockedTime+=dt;
+        else if (pace>0) blockedTime=0;
+        if (pace==0 && Speed==0)
+        {
+            Arriving=false;
+            if (callAfterArrival && recipient) BeginCall(recipient);
+            callAfterArrival=false;
+            recipient=null;
+        }
+    }
 
     void RestoreHead()
     {
@@ -40,16 +96,18 @@ public sealed class VillageHorse : MonoBehaviour
 
     void TurnHead()
     {
-        if(hitched || !head || bank==0) return;
+        float lift=NeighLift;
+        if(hitched || !head || (bank==0 && lift==0)) return;
         animatedHead=head.localRotation;
         float angle=Steering*11f;
         if(upperNeck)
         {
             animatedNeck=upperNeck.localRotation;
             upperNeck.rotation=Quaternion.AngleAxis(angle*.4f,transform.up)*upperNeck.rotation;
+            upperNeck.rotation=Quaternion.AngleAxis(-9f*lift,transform.right)*upperNeck.rotation;
             angle*=.6f;
         }
-        head.rotation=Quaternion.AngleAxis(angle,transform.up)*head.rotation;
+        head.rotation=Quaternion.AngleAxis(-7f*lift,transform.right)*Quaternion.AngleAxis(angle,transform.up)*head.rotation;
         turned=true;
     }
 
@@ -242,6 +300,8 @@ public sealed class VillageHorse : MonoBehaviour
 
     void OnDestroy()
     {
+        if (caller) Destroy(caller);
+        foreach (var clip in whistles) if (clip) Destroy(clip);
         Tack?.Dispose();
         if (windMaterial) Destroy(windMaterial);
         if (dustMaterial) Destroy(dustMaterial);
@@ -304,34 +364,6 @@ public sealed class VillageHorse : MonoBehaviour
         Wake(Time.deltaTime);
     }
     readonly RaycastHit[] hits = new RaycastHit[20];
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static void Register()
-    {
-        SceneManager.sceneLoaded -= Spawn;
-        SceneManager.sceneLoaded += Spawn;
-    }
-
-    static void Spawn(Scene scene, LoadSceneMode mode)
-    {
-        if(scene.name!="VikingVillage") return;
-        var ground=GameObject.Find("Landscape/Plane_05")?.GetComponent<MeshCollider>();
-        if(!ground) return;
-        void Place(string coat,float x,float z,float yaw)
-        {
-            var prefab=Resources.Load<GameObject>("Mounts/"+coat)?.GetComponent<VillageHorse>();
-            if(!prefab || !ground.Raycast(new Ray(new Vector3(x,6,z),Vector3.down),out var hit,12)) return;
-            var horse=Instantiate(prefab,hit.point,Quaternion.Euler(0,yaw,0));
-            SceneManager.MoveGameObjectToScene(horse.gameObject,scene);
-            horse.villageRoad=true;
-            horse.name=coat+" horse";
-            horse.Align(hit.normal);
-        }
-        // Stand along the fence west of Pointer_02, facing the through-road.
-        Place("Black", -19.55f, 119.12f, 12);
-        Place("Chestnut", -17.48f, 119.02f, 2);
-        Place("White", -15.42f, 119.13f, -9);
-    }
 
     void OnEnable()
     {
@@ -546,7 +578,7 @@ public sealed class VillageHorse : MonoBehaviour
         // Turn in place or steer along the current heading. Ease off at a gallop.
         float rate=Mathf.Lerp(92f,65f,Mathf.InverseLerp(walking,running,Speed));
         float braking = 5f;
-        if (villageRoad) GuideOnRoad(ref steer, ref target, ref rate, ref braking, dt);
+        if (villageRoad && !summon) GuideOnRoad(ref steer, ref target, ref rate, ref braking, dt);
         transform.Rotate(0,steer*rate*dt,0);
         bank=Mathf.MoveTowards(bank,steer,dt*4);
         // Brake through idle before taking a step in the opposite direction.

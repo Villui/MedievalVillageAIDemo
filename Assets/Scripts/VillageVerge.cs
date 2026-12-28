@@ -109,6 +109,12 @@ public sealed class VillageVerge : MonoBehaviour
         for(int i=0;i<meshes.Length;i++) visible[i]=new Matrix4x4[BatchLimit];
     }
 
+    // The runtime prefab instance owns these arrays. The cover cache shares them.
+    internal void PickFlower(int patch, int item)
+    {
+        patches[patch].types[item] = -1;
+    }
+
     void LateUpdate()
     {
         Shader.SetGlobalVector(PlayerId,Source(player,.9f));
@@ -134,6 +140,7 @@ public sealed class VillageVerge : MonoBehaviour
             for(int j=0;j<patch.types.Length;j+=stride)
             {
                 int id=patch.types[j];
+                if(id<0) continue;
                 visible[id][counts[id]++]=patch.poses[j];
                 if(counts[id]==BatchLimit) Submit(camera,id);
             }

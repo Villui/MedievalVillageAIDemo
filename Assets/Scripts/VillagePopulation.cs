@@ -54,6 +54,17 @@ public sealed class VillagePopulation : MonoBehaviour
     }
 
     readonly List<Stall> stalls = new();
+    internal Transform AxeTrader { get; private set; }
+    internal VillageSpeaker Merchant { get; private set; }
+
+    internal bool FacingTrader(Vector3 player, float yaw)
+    {
+        if (!AxeTrader) return false;
+        Vector3 trader = AxeTrader.position;
+        // Approach from the west lane, not through the stalls on the east.
+        return player.x < trader.x - .45f && Mathf.Abs(player.z - trader.z) < 1.65f &&
+            (trader-player).sqrMagnitude <= 3.55f*3.55f && PlayerController.Faces(player,yaw,trader);
+    }
 
     Transform Resident(GameObject prefab, Vector3 position, Vector2 heading)
     {
@@ -65,19 +76,28 @@ public sealed class VillagePopulation : MonoBehaviour
         return actor;
     }
 
-    void AddStall(Vector2 junction, float traderX, float shopperX, GameObject prefab)
+    void AddStall(Vector2 junction, float traderX, float shopperX, GameObject prefab, Transform shopTable = null)
     {
-        Vector2 behind = new(traderX, junction.y);
-        Vector2 counter = new(shopperX, junction.y);
+        float z = shopTable ? shopTable.position.z : junction.y;
+        Vector2 behind = new(traderX, z);
+        Vector2 counter = new(shopperX, z);
         if (!Project(behind, out var floor)) return;
         var trader = Resident(prefab, floor, counter-behind);
         trader.name = "Market trader " + (stalls.Count + 1);
+        if (shopTable)
+        {
+            AxeTrader = trader;
+            Merchant = trader.gameObject.AddComponent<VillageSpeaker>();
+            Merchant.MeetTrader();
+            GetComponent<PlayerEquipment>().StockTable(shopTable);
+        }
         stalls.Add(new Stall { trader = trader, home = trader.rotation, counter = counter, junction = junction });
     }
 
     void Tend(Stall stall, float dt)
     {
         if (!stall.trader) return;
+        if (stall.trader == AxeTrader && Merchant.Listener) return;
         var customer = stall.visitor;
         if (customer != null && !customer.actor) stall.visitor = customer = null;
         if ((stall.glanceTimer -= dt) <= 0)
@@ -187,7 +207,10 @@ public sealed class VillagePopulation : MonoBehaviour
         bool swap = random.Next(2) == 0;
         AddStall(Roads[3][2], -5.46f, -3.08f, swap ? male : female);
         AddStall(Roads[3][3], -5.44f, -3.08f, swap ? female : male);
-        AddStall(Roads[1][2], -5.94f, -8.16f, random.Next(2) == 0 ? male : female);
+        // Market_Table_03 (2), facing the west lane.
+        var table = GameObject.Find("Market_Table_03 (2)");
+        Vector3 center = table ? table.transform.position : new Vector3(-6.825f,.494f,126.809f);
+        AddStall(Roads[1][2], center.x+.885f, center.x-1.335f, random.Next(2) == 0 ? male : female, table ? table.transform : null);
 
         for (int i = 0; i < Mathf.Min(count, Starts.Length); ++i)
         {
@@ -444,4 +467,5 @@ public sealed class VillagePopulation : MonoBehaviour
         if (group) Destroy(group);
     }
 }
+
 

@@ -4,10 +4,10 @@ using UnityEngine.SceneManagement;
 
 internal static class IronPickup
 {
-    internal static void Drop(Vector3 position, Transform player)
+    internal static void Drop(Vector3 position, Transform player, int count)
     {
         if (!player || !player.TryGetComponent<PlayerEquipment>(out var inventory)) return;
-        int count = Random.Range(1, 4);
+
         Vector3 toward = Vector3.ProjectOnPlane(position - player.position, Vector3.up).normalized;
         if (toward.sqrMagnitude < .01f) toward = player.forward;
         Vector3 side = Vector3.Cross(Vector3.up, toward);

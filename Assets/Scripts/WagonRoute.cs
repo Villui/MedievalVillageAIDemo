@@ -7,7 +7,7 @@ internal sealed class WagonRoute
 {
     static readonly Vector2[] Bends = {
         new(83.715f,120.074f), new(82,120.4f), new(76,121.2f), new(71,122.02f),
-        new(66,122.5f), new(65,122.46f), new(58,122.25f), new(51,121.6f), new(43,120.55f),
+        new(66,122.5f), new(58,122.25f), new(51,121.6f), new(43,120.55f),
         new(35,120.4f), new(27,121), new(21,121.45f), new(16,121.35f),
         new(11,121.6f), new(5,121.8f), new(-2,121.4f), new(-8,121.3f),
         new(-14,121.6f), new(-21,121.25f), new(-28,121.3f), new(-35,121.2f),
@@ -58,6 +58,18 @@ internal sealed class WagonRoute
                 previous = next;
             }
         }
+        // Round terrain slope changes along the approach without moving the road laterally.
+        int last = Mathf.Min(samples.Count-5, Mathf.RoundToInt(Stop/Interval));
+        float[] heights = new float[samples.Count];
+        for (int i=0; i<samples.Count; i++) heights[i] = samples[i].y;
+        for (int i=4; i<=last; i++)
+        {
+            Vector3 p = samples[i];
+            float y = 5*heights[i];
+            for (int j=1; j<=4; j++) y += (5-j)*(heights[i-j]+heights[i+j]);
+            p.y = Mathf.Lerp(p.y, y/25, Mathf.Clamp01((last-i)/4f));
+            samples[i] = p;
+        }
         return Stop > 0;
     }
 
@@ -79,7 +91,12 @@ internal sealed class WagonRoute
     {
         float index = Mathf.Clamp(distance,0,End)/Interval;
         int i = Mathf.Min((int)index,samples.Count-2);
-        return Vector3.Lerp(samples[i],samples[i+1],index-i);
+        // A uniform cubic spline keeps vertical velocity continuous across terrain triangles.
+        float t = index-i, u = 1-t;
+        Vector3 b = samples[i], c = samples[i+1];
+        Vector3 a = i > 0 ? samples[i-1] : 2*b-c;
+        Vector3 d = i+2 < samples.Count ? samples[i+2] : 2*c-b;
+        return (u*u*u*a + (4-6*t*t+3*t*t*t)*b + (4-6*u*u+3*u*u*u)*c + t*t*t*d)/6f;
     }
 
     public Vector3 Forward(float distance) => (At(distance+.6f)-At(distance-.6f)).normalized;

@@ -10,7 +10,7 @@ public sealed class IronDeposit : MonoBehaviour, IVillageMeleeTarget
     Mesh veins;
     const int Harvests = 10;
     readonly List<CombineInstance> parts = new();
-    int hits, remaining;
+    int hits, remaining, produced;
     public bool CanHit => remaining > 0;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -140,7 +140,12 @@ public sealed class IronDeposit : MonoBehaviour, IVillageMeleeTarget
     {
         if (!CanHit || damage <= 0 || !attacker || !attacker.TryGetComponent<PlayerEquipment>(out var equipment) || !equipment.HasPickaxe) return;
         MiningImpact.Play(contact, -direction.normalized);
-        if (Strike(contact)) IronPickup.Drop(contact,attacker.transform);
+        if (!Strike(contact)) return;
+        // Reserve enough ore in the remaining harvests to finish the smith's order.
+        int minimum = Mathf.Clamp(MainQuest.RequiredIron - produced - remaining*3, 1, 3);
+        int count = Random.Range(minimum,4);
+        produced += count;
+        IronPickup.Drop(contact,attacker.transform,count);
     }
 
     bool Strike(Vector3 contact)

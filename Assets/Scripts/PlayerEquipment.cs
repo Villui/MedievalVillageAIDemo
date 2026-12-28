@@ -11,21 +11,21 @@ public interface IVillageMeleeTarget
 }
 
 [DisallowMultipleComponent]
-public sealed class PlayerEquipment : MonoBehaviour
+public sealed partial class PlayerEquipment : MonoBehaviour
 {
-    enum Gear { Empty, Axe, Lantern, Shirt, Pants, Boots, Helmet, Shoulders, Cuirass, Gloves, Greaves, Sabatons, Log, Pickaxe, Iron }
-    const int Right = 0, Left = 1, Head = 2, Shoulders = 3, Chest = 4, Hands = 5, Legs = 6, Feet = 7, Bag = 8;
+    enum Gear { Empty, Axe, Shirt, Pants, Boots, Helmet, Shoulders, Cuirass, Gloves, Greaves, Sabatons, Log, Pickaxe, Iron, Lantern, Coin }
+    const int Right = 0, Left = 1, Head = 2, Shoulders = 3, Chest = 4, Hands = 5, Legs = 6, Feet = 7, Utility = 8, Bag = 9;
     const int Capacity = 12;
-    static readonly string[] Slots = { "Right hand", "Left hand", "Head", "Shoulders", "Chest", "Hands", "Legs", "Feet" };
-    static readonly string[] Names = { "Empty", "Wood axe", "Lantern", "Starter shirt", "Starter pants", "Starter boots",
-        "Helm", "Pauldrons", "Cuirass", "Gauntlets", "Plate legs", "Plate boots", "Logs", "Pickaxe", "Iron" };
-    static readonly string[] Meshes = { null, null, null, "Starter_Chest", "Starter_Pants", "Starter_Boots",
+    static readonly string[] Slots = { "Right hand", "Left hand", "Head", "Shoulders", "Chest", "Hands", "Legs", "Feet", "Utility" };
+    static readonly string[] Names = { "Empty", "Wood axe", "Starter shirt", "Starter pants", "Starter boots",
+        "Helm", "Pauldrons", "Cuirass", "Gauntlets", "Plate legs", "Plate boots", "Logs", "Pickaxe", "Iron", "Lantern", "Coins" };
+    static readonly string[] Meshes = { null, null, "Starter_Chest", "Starter_Pants", "Starter_Boots",
         "PlateSet1_Helmet", "PlateSet1_Shoulders", "PlateSet1_Chest", "PlateSet1_Gloves", "PlateSet1_Pants", "PlateSet1_Boots" };
-    static readonly int[] Fits = { -1, Right, Left, Chest, Legs, Feet, Head, Shoulders, Chest, Hands, Legs, Feet, -1, Right, -1 };
+    static readonly int[] Fits = { -1, Right, Chest, Legs, Feet, Head, Shoulders, Chest, Hands, Legs, Feet, -1, Right, -1, Utility, -1 };
     readonly Gear[] items = new Gear[Bag + Capacity];
     readonly Dictionary<string, GameObject> rig = new();
     readonly RaycastHit[] hits = new RaycastHit[32];
-    Transform axe, lamp, pickaxe;
+    Transform axe, pickaxe;
     Mesh pickaxeMesh;
     int selected = -1;
     Animator animator;
@@ -121,13 +121,12 @@ public sealed class PlayerEquipment : MonoBehaviour
     internal bool Guard => Focused || Attacking;
     internal float Facing(float yaw) => Attacking ? swingYaw : yaw;
     static bool Tool(Gear g) => g == Gear.Axe || g == Gear.Pickaxe;
-    static bool Stack(Gear g) => g == Gear.Log || g == Gear.Iron;
+    static bool Stack(Gear g) => g == Gear.Log || g == Gear.Iron || g == Gear.Coin;
     string StackName(Gear g) => g == Gear.Log ? wood.displayName : Names[(int)g];
     public bool HasPickaxe => items[Left] == Gear.Pickaxe || items[Right] == Gear.Pickaxe;
     bool HasTool => HasAxe || HasPickaxe;
-    bool Mirrored => Tool(items[Left]) || items[Right] == Gear.Lantern;
+    bool Mirrored => Tool(items[Left]);
     internal bool HasAxe => items[Right] == Gear.Axe || items[Left] == Gear.Axe;
-    bool HasLamp => items[Left] == Gear.Lantern || items[Right] == Gear.Lantern;
 
     void Awake()
     {
@@ -136,7 +135,6 @@ public sealed class PlayerEquipment : MonoBehaviour
         CacheFist(true);
         SetupAttackLayer();
         axe = Held("HeldAxe", "jointItemR");
-        lamp = Held("HeldLantern", "jointItemL");
         if (axe)
         {
             pickaxe = Instantiate(axe, axe.parent, false);
@@ -144,13 +142,14 @@ public sealed class PlayerEquipment : MonoBehaviour
             pickaxeMesh = BuildPickaxe();
             pickaxe.GetComponent<MeshFilter>().sharedMesh = pickaxeMesh;
         }
-        items[Bag + 6] = Gear.Pickaxe;
-        items[Right] = Gear.Axe;
-        items[Left] = Gear.Lantern;
+        EquipStarterClothes();
+    }
+
+    void EquipStarterClothes()
+    {
         items[Chest] = Gear.Shirt;
         items[Legs] = Gear.Pants;
         items[Feet] = Gear.Boots;
-        for (int i = 0; i < 6; i++) items[Bag + i] = (Gear)((int)Gear.Helmet + i);
         Apply();
     }
 
@@ -218,13 +217,18 @@ public sealed class PlayerEquipment : MonoBehaviour
             Arm(steel,.17f,.27f,.032f,.018f,.019f,.062f);
             Arm(edge,.27f,.333f,.018f,.002f,.062f,.116f);
         }
-        var mesh = new Mesh { name = "Iron pickaxe" };
-        mesh.SetVertices(points);
-        mesh.SetUVs(0,uvs);
-        mesh.SetTriangles(triangles,0);
-        mesh.RecalculateNormals();
-        mesh.UploadMeshData(true);
-        return mesh;
+        return FinishMesh("Iron pickaxe");
+
+        Mesh FinishMesh(string name)
+        {
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(points);
+            mesh.SetUVs(0,uvs);
+            mesh.SetTriangles(triangles,0);
+            mesh.RecalculateNormals();
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
     }
 
     void Show(string part, bool active)
@@ -234,7 +238,7 @@ public sealed class PlayerEquipment : MonoBehaviour
 
     void Apply()
     {
-        for (int i = 3; i < Meshes.Length; i++) Show(Meshes[i], items[Fits[i]] == (Gear)i);
+        for (int i = (int)Gear.Shirt; i < Meshes.Length; i++) Show(Meshes[i], items[Fits[i]] == (Gear)i);
         Show("Chest", items[Chest] == Gear.Empty);
         Show("Arms", items[Chest] == Gear.Empty);
         Show("Hands", items[Hands] == Gear.Empty);
@@ -248,13 +252,12 @@ public sealed class PlayerEquipment : MonoBehaviour
             pickaxe.SetParent(axe.parent, false);
             pickaxe.gameObject.SetActive(!stowed && HasPickaxe);
         }
-        if (lamp && rig.ContainsKey(Mirrored ? "jointItemR" : "jointItemL")) lamp.SetParent(rig[Mirrored ? "jointItemR" : "jointItemL"].transform, false);
         if (axe) axe.gameObject.SetActive(!stowed && HasAxe);
-        if (lamp) lamp.gameObject.SetActive(!stowed && HasLamp);
+        UpdateLantern();
     }
 
     static bool Accept(int slot, Gear item) => item == Gear.Empty || slot >= Bag ||
-        (!Stack(item) && Fits[(int)item] == slot) || (slot <= Left && (Tool(item) || item == Gear.Lantern));
+        (!Stack(item) && Fits[(int)item] == slot) || (slot <= Left && Tool(item));
 
 
     void Swap(int a, int b)
@@ -318,6 +321,7 @@ public sealed class PlayerEquipment : MonoBehaviour
     {
         selected = -1;
         if (items[index] == Gear.Empty) return;
+
         if (Stack(items[index]))
         {
             notice = $"{StackName(items[index])}   {stackCounts[index]} / {StackLimit}    ·    Click to move or combine stacks";
@@ -341,12 +345,13 @@ public sealed class PlayerEquipment : MonoBehaviour
     {
         if (stowed == busy) return;
         stowed = busy;
-        if (busy) { if (AttackWeight > 0) SampleAttack(1); Focused = Open = false; duration = grip = 0; }
+        if (busy) { shop = null; if (AttackWeight > 0) SampleAttack(1); Focused = Open = false; duration = grip = 0; }
         Apply();
     }
 
     internal bool Menu(Keyboard keys)
     {
+        if (shop != null) { ShopInput(keys); return true; }
         if (keys != null && !Attacking && (keys.iKey.wasPressedThisFrame || keys.tabKey.wasPressedThisFrame ||
             (Open && keys.escapeKey.wasPressedThisFrame)))
         {
@@ -373,8 +378,44 @@ public sealed class PlayerEquipment : MonoBehaviour
     }
 
 
+    Texture2D circleCursor, solidCursor;
+    const float ImpactDuration = .21f;
+    float impactStart = float.NegativeInfinity;
+    bool ImpactActive => Time.time - impactStart < ImpactDuration;
+    bool DrawCombatCursor => (Focused || ImpactActive) && !Open && Time.timeScale > 0 && Application.isFocused;
+    bool CursorFilled => previewFrame == Time.frameCount && shown && shown.isActiveAndEnabled &&
+        ((IVillageMeleeTarget)shown).CanHit;
+    bool previousVisibility;
+
+    void OnEnable()
+    {
+        previousVisibility = Cursor.visible;
+        if (!circleCursor)
+        {
+            circleCursor = new Texture2D(32, 32, TextureFormat.RGBA32, false)
+                { name = "White ring cursor", wrapMode = TextureWrapMode.Clamp };
+            solidCursor = new Texture2D(32, 32, TextureFormat.RGBA32, false)
+                { name = "White target cursor", wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                float radius = new Vector2(x - 15.5f, y - 15.5f).magnitude;
+                float alpha = Mathf.Clamp01(1.5f - Mathf.Abs(radius - 5.5f));
+                circleCursor.SetPixel(x, y, new Color(1, 1, 1, alpha));
+                solidCursor.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(7f - radius)));
+            }
+            circleCursor.Apply();
+            solidCursor.Apply();
+        }
+        Cursor.SetCursor(circleCursor, new Vector2(16, 16), CursorMode.Auto);
+        Cursor.visible = true;
+    }
+
     void OnDisable()
     {
+        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+        Cursor.visible = previousVisibility;
+        impactStart = float.NegativeInfinity;
         Focused = false;
     }
 
@@ -412,6 +453,7 @@ public sealed class PlayerEquipment : MonoBehaviour
                     contact.rigidbody.AddForceAtPosition(forward * currentAttack.impulse, contact.point, ForceMode.Impulse);
                 int damage = currentAttack.RollDamage();
                 ((IVillageMeleeTarget)candidate).ReceiveHit(gameObject, damage, contact.point, forward);
+                if (damage > 0) impactStart = Time.time;
             }
         }
         if (elapsed >= duration)
@@ -424,16 +466,163 @@ public sealed class PlayerEquipment : MonoBehaviour
 
     const int StackLimit = 100;
     readonly int[] stackCounts = new int[Bag + Capacity];
-    public int WoodCount
+    public int WoodCount => CountResource(Gear.Log);
+    public int IronCount => CountResource(Gear.Iron);
+
+    int CountResource(Gear resource)
     {
-        get
-        {
-            int total = 0;
-            for (int i = Bag; i < items.Length; i++) if (items[i] == Gear.Log) total += stackCounts[i];
-            return total;
-        }
+        int total = 0;
+        for (int i = Bag; i < items.Length; i++)
+            if (items[i] == resource) total += stackCounts[i];
+        return total;
     }
 
+    internal int CoinCount => CountResource(Gear.Coin);
+    internal bool CanReceiveCoins(int amount)
+    {
+        for (int i = Bag; i < items.Length; i++)
+            if (items[i] == Gear.Empty || items[i] == Gear.Coin && stackCounts[i] + amount <= StackLimit) return true;
+        return false;
+    }
+    // Coins join an existing purse when it has room, otherwise they take a backpack slot.
+    internal bool TryReceiveCoins(int amount)
+    {
+        if (!CanReceiveCoins(amount)) return false;
+        int slot = -1;
+        for (int i = Bag; i < items.Length && slot < 0; i++)
+            if (items[i] == Gear.Coin && stackCounts[i] + amount <= StackLimit) slot = i;
+        if (slot < 0) slot = System.Array.IndexOf(items, Gear.Empty, Bag);
+        items[slot] = Gear.Coin;
+        stackCounts[slot] += amount;
+        return true;
+    }
+    internal bool TryPayCoins(int amount) => HandIn(Gear.Coin, amount);
+    internal bool TryHandInWood(int amount) => HandIn(Gear.Log, amount);
+    internal bool TryHandInIron(int amount) => HandIn(Gear.Iron, amount);
+
+    bool HandIn(Gear resource, int amount)
+    {
+        if (amount <= 0 || CountResource(resource) < amount) return false;
+        for (int i = Bag; i < items.Length && amount > 0; i++)
+        {
+            if (items[i] != resource) continue;
+            int take = Mathf.Min(stackCounts[i], amount);
+            stackCounts[i] -= take;
+            amount -= take;
+            if (stackCounts[i] == 0) items[i] = Gear.Empty;
+        }
+        return true;
+    }
+
+    internal bool CanAcceptForgeTools(int logs)
+    {
+        // Count slots freed by this exact hand-in before taking any wood.
+        int free = 0;
+        for (int i = Bag; i < items.Length; i++)
+        {
+            if (items[i] == Gear.Empty) free++;
+            if (items[i] != Gear.Log || logs <= 0) continue;
+            if (stackCounts[i] <= logs) free++;
+            logs -= Mathf.Min(logs,stackCounts[i]);
+        }
+        return logs == 0 && free >= 1 && items[Utility] == Gear.Empty;
+    }
+
+    internal bool ExchangeForgeWood(int logs)
+    {
+        if (!CanAcceptForgeTools(logs) || !TryHandInWood(logs)) return false;
+        items[System.Array.IndexOf(items,Gear.Empty,Bag)] = Gear.Pickaxe;
+        items[Utility] = Gear.Lantern;
+        selected = -1;
+        Apply();
+        return true;
+    }
+
+    Transform lantern, belt, leftHip, rightHip, strap, glow;
+    Mesh strapMesh;
+    float lanternBase;
+
+    void MakeStrap()
+    {
+        strap = new GameObject("Leather hanger").transform;
+        strap.SetParent(lantern,false);
+        var points = new Vector3[16];
+        var uv = new Vector2[16];
+        var faces = new int[48];
+        for (int i=0;i<8;i++)
+        {
+            float angle=i*Mathf.PI/4;
+            int a=i*2,b=(a+2)%16,k=i*6;
+            points[a]=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+            points[a+1]=points[a]+Vector3.up;
+            uv[a]=uv[a+1]=new Vector2(784,304)/1024;
+            faces[k]=a; faces[k+1]=a+1; faces[k+2]=b;
+            faces[k+3]=b; faces[k+4]=a+1; faces[k+5]=b+1;
+        }
+        strapMesh=new Mesh {name="Lantern strap",vertices=points,uv=uv,triangles=faces};
+        strapMesh.RecalculateNormals();
+        strap.gameObject.AddComponent<MeshFilter>().sharedMesh=strapMesh;
+        strap.gameObject.AddComponent<MeshRenderer>().sharedMaterial=
+            Resources.Load<GameObject>("HeldAxe").GetComponent<MeshRenderer>().sharedMaterial;
+    }
+
+    void UpdateLantern()
+    {
+        bool equipped = items[Utility] == Gear.Lantern;
+        if (equipped && !lantern)
+        {
+            belt = rig["Root_M"].transform;
+            leftHip = rig["Hip_L"].transform;
+            rightHip = rig["Hip_R"].transform;
+            lantern = Instantiate(Resources.Load<GameObject>("HeldLantern"),transform,false).transform;
+            lantern.name = "Travel lantern";
+            lanternBase = lantern.GetComponent<MeshFilter>().sharedMesh.bounds.min.y;
+            lantern.localScale = Vector3.one * (.82f / Mathf.Max(.001f,transform.lossyScale.y));
+            glow = lantern.GetComponentInChildren<Light>().transform;
+            MakeStrap();
+            PositionLantern(null,0);
+        }
+        if (lantern) lantern.gameObject.SetActive(equipped);
+    }
+
+    // Follow the animated pelvis or saddle without inheriting their roll or bone scale.
+    internal void PositionLantern(VillageHorse horse, float seated, Rowboat boat = null, float boarding = 0)
+    {
+        if (!lantern || !lantern.gameObject.activeSelf) return;
+        Vector3 side = Vector3.ProjectOnPlane(leftHip.position-rightHip.position,Vector3.up).normalized;
+        Vector3 facing = Vector3.Cross(Vector3.up,side);
+        Vector3 hook = belt.position + side*.185f - facing*.075f + Vector3.up*.067f;
+        Vector3 anchor = belt.position + side*.105f - facing*.055f + Vector3.up*.085f;
+        Vector3 outward = side;
+        if (horse && seated > 0)
+        {
+            var saddle = horse.Seat - horse.transform.right*.43f - horse.transform.forward*.38f - Vector3.up*.10f;
+            hook = Vector3.Lerp(hook,saddle,seated);
+            outward = Vector3.Slerp(side,-horse.transform.right,seated);
+            anchor = Vector3.Lerp(anchor,horse.Seat - horse.transform.right*.24f -
+                horse.transform.forward*.12f + Vector3.up*.035f,seated);
+            facing = Vector3.Slerp(facing,horse.transform.forward,seated);
+        }
+        float size = lantern.lossyScale.y;
+        Vector3 position = hook - Vector3.up*(.285f*size);
+        Quaternion rotation = Quaternion.LookRotation(facing);
+        if (boat)
+        {
+            // Rest the base on the narrow cap just behind the tip, following pitch and roll.
+            Vector3 bow = boat.hull.TransformPoint(0, .472f, 1.645f);
+            position = Vector3.Lerp(position, bow - boat.hull.up*(lanternBase*size), boarding);
+            rotation = Quaternion.Slerp(rotation, boat.hull.rotation, boarding);
+            outward = Vector3.Lerp(side, Vector3.zero, boarding);
+        }
+        lantern.SetPositionAndRotation(position, rotation);
+        glow.position = position + lantern.up*(.12f*size) + outward*.085f;
+        bool hanging = !boat || boarding <= 0;
+        if (strap.gameObject.activeSelf != hanging) strap.gameObject.SetActive(hanging);
+        if (!hanging) return;
+        Vector3 link = anchor-hook;
+        strap.SetPositionAndRotation(hook,Quaternion.FromToRotation(Vector3.up,link));
+        strap.localScale = new Vector3(.012f,link.magnitude,.012f)/size;
+    }
     bool StoreResource(Gear resource)
     {
         int empty = -1;
@@ -542,9 +731,43 @@ public sealed class PlayerEquipment : MonoBehaviour
         previewFrame = Time.frameCount;
     }
 
+    int forageFrame = -1;
+    GameObject highlighted;
+    MeshFilter plantFilter;
+    Mesh forageMesh;
+    Matrix4x4 foragePose;
+
+    internal void HighlightPlant(GameObject plant)
+    {
+        if (highlighted != plant)
+        {
+            highlighted = plant;
+            plantFilter = plant.GetComponentInChildren<MeshFilter>();
+            if (plant.TryGetComponent<LODGroup>(out var lod))
+            {
+                var levels = lod.GetLODs();
+                if (levels.Length>0 && levels[0].renderers.Length>0 && levels[0].renderers[0])
+                    plantFilter = levels[0].renderers[0].GetComponent<MeshFilter>();
+            }
+        }
+        var filter = plantFilter;
+        if (filter) HighlightPlant(filter.sharedMesh,filter.transform.localToWorldMatrix);
+    }
+
+    internal void HighlightPlant(Mesh mesh,Matrix4x4 pose)
+    {
+        forageFrame = Time.frameCount;
+        forageMesh = mesh;
+        foragePose = pose;
+        if (!fightCamera) fightCamera = GetComponentInChildren<Camera>();
+    }
+
     void LateUpdate()
     {
-        if (!shown || !shown.isActiveAndEnabled || !((IVillageMeleeTarget)shown).CanHit || previewFrame != Time.frameCount || !fightCamera) return;
+        bool showCursor = !DrawCombatCursor;
+        if (Cursor.visible != showCursor) Cursor.visible = showCursor;
+        bool gather = forageFrame == Time.frameCount && forageMesh && !Guard && !Open;
+        if (!fightCamera || (!gather && !CursorFilled)) return;
         if (!mask)
         {
             var shader = Resources.Load<Shader>("FocusOutline");
@@ -558,28 +781,37 @@ public sealed class PlayerEquipment : MonoBehaviour
             edge.SetInt("_Channels", 15);
         }
 
+        if (gather)
+        {
+            Outline(forageMesh,foragePose,gameObject.layer,2.4f);
+            return;
+        }
+
         // Mask all parts first so only the outer silhouette gets a white edge.
         foreach (var filter in previewMeshes)
         {
             if (!filter || !filter.gameObject.activeInHierarchy || !filter.sharedMesh ||
                 !filter.TryGetComponent<MeshRenderer>(out var renderer) || !renderer.enabled) continue;
-            var mesh = filter.sharedMesh;
-            var matrix = filter.transform.localToWorldMatrix;
+            Outline(filter.sharedMesh,filter.transform.localToWorldMatrix,filter.gameObject.layer,3.5f);
+        }
+    }
+
+    void Outline(Mesh mesh, Matrix4x4 matrix, int layer, float width)
+    {
             for (int i = -1; i < 8; i++)
             {
                 float a = i * Mathf.PI / 4;
                 offsets.SetVector("_Offset", i < 0 ? Vector4.zero :
-                    new Vector4(Mathf.Cos(a), Mathf.Sin(a), 0, 0) * 3.5f);
+                    new Vector4(Mathf.Cos(a), Mathf.Sin(a), 0, 0) * width);
                 var settings = new RenderParams(i < 0 ? mask : edge)
                 {
-                    camera = fightCamera, layer = filter.gameObject.layer, matProps = offsets,
+                    camera = fightCamera, layer = layer, matProps = offsets,
                     shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off,
                     receiveShadows = false
                 };
                 for (int s = 0; s < mesh.subMeshCount; s++)
                     Graphics.RenderMesh(settings, mesh, s, matrix);
             }
-        }
     }
 
     // The HumanMale rig mirrors bone translations, but uses the same local
@@ -627,6 +859,36 @@ public sealed class PlayerEquipment : MonoBehaviour
         }
     }
 
+    internal void WhistlePose(VillageLegs legs, float yaw, float weight)
+    {
+        bool left = HasAxe && !Mirrored;
+        var whistleIndex = rig[left ? "IndexFinger1_L" : "IndexFinger1_R"].transform;
+        var whistleMiddle = rig[left ? "MiddleFinger1_L" : "MiddleFinger1_R"].transform;
+        foreach (var joint in fingers)
+        {
+            if (joint.left != left) continue;
+            bool extended = joint.bone == whistleIndex || joint.bone == whistleMiddle ||
+                joint.bone.IsChildOf(whistleIndex) || joint.bone.IsChildOf(whistleMiddle);
+            joint.bone.localRotation = Quaternion.Slerp(joint.bone.localRotation,
+                extended ? Quaternion.identity : joint.closed, weight*(extended ? 1f : .83f));
+        }
+        legs.WhistleHand(yaw,left,weight);
+    }
+
+    // Picks with whichever hand has no tool in it, closing the fingers on the plant.
+    internal bool GatherLeft => (HasAxe || HasPickaxe) && !Mirrored;
+
+    internal void GatherPose(VillageLegs legs, Vector3 plant, float time)
+    {
+        bool left = GatherLeft;
+        // The other hand rests on his knee unless it is holding something.
+        float grip = legs.Gather(plant, left, time, !HasAxe && !HasPickaxe);
+        if (grip > 0)
+            foreach (var joint in fingers)
+                if (joint.left == left)
+                    joint.bone.localRotation = Quaternion.Slerp(joint.bone.localRotation, joint.closed, grip);
+    }
+
     internal void Pose(VillageLegs legs, float yaw)
     {
         float phase = Attacking ? Mathf.Clamp01(elapsed / duration) : 0;
@@ -638,17 +900,20 @@ public sealed class PlayerEquipment : MonoBehaviour
             Vector3 axis = Quaternion.Euler(0, swingYaw, 0) * Vector3.right;
             spine.transform.rotation = Quaternion.AngleAxis(32 * lean * AttackWeight, axis) * spine.transform.rotation;
         }
-        legs.Wield(Facing(yaw), grip, phase, HasPickaxe ? pickaxe : HasAxe ? axe : null, HasLamp ? lamp : null, Mirrored, HasPickaxe);
+        legs.Wield(Facing(yaw), grip, phase, HasPickaxe ? pickaxe : HasAxe ? axe : null, Mirrored, HasPickaxe);
         PoseFist(phase);
     }
 
     // Inventory is drawn only when opened. Manual pointer handling keeps menu
     // input on the same Input System path as combat and prevents click-through.
     const float Width = 820, Height = 492;
+    // The equipment view is tighter than the trader's, which keeps the full height.
+    const float EquipmentHeight = 456;
+    float PanelHeight => shop != null ? Height : EquipmentHeight;
     static float UIScale => Mathf.Min(1.45f, Screen.width / (Width + 44), Screen.height / (Height + 44));
     static Rect CloseBox => new Rect(748, 21, 44, 36);
-    static Vector2 Origin => new Vector2(Screen.width - Width * UIScale, Screen.height - Height * UIScale) * .5f;
-    static Vector2 Pointer()
+    Vector2 Origin => new Vector2(Screen.width - Width * UIScale, Screen.height - PanelHeight * UIScale) * .5f;
+    Vector2 Pointer()
     {
         if (Mouse.current == null) return Vector2.negativeInfinity;
         Vector2 p = Mouse.current.position.ReadValue();
@@ -656,9 +921,10 @@ public sealed class PlayerEquipment : MonoBehaviour
     }
     static Rect Cell(int i)
     {
-        if (i < Bag) return new Rect(28 + i % 2 * 179, 125 + i / 2 * 72, 170, 63);
+        if (i == Utility) return new Rect(28, 334, 349, 48);
+        if (i < Bag) return new Rect(28 + i % 2 * 179, 122 + i / 2 * 53, 170, 48);
         int n = i - Bag;
-        return new Rect(424 + n % 4 * 94, 125 + n / 4 * 96, 86, 88);
+        return new Rect(424 + n % 4 * 94, 122 + n / 4 * 88, 86, 84);
     }
     int Hover(Vector2 p)
     {
@@ -690,6 +956,24 @@ public sealed class PlayerEquipment : MonoBehaviour
         text.alignment = center ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
         DrawLabel(text,labelContent,area,value,size,tint);
     }
+    void DrawReticle(Vector2 center)
+    {
+        // Offset only the drawing. The mouse ray and the committed strike stay unchanged.
+        float kick = 0;
+        if (ImpactActive)
+        {
+            float t = (Time.time - impactStart) / ImpactDuration;
+            kick = (1-t)*(1-t);
+            center += new Vector2(Mathf.Sin(t*28f)*4.5f, -Mathf.Cos(t*36f)*3f) * kick;
+        }
+        float size = 32 + 17*kick;
+        var tint = GUI.color;
+        GUI.color = Color.white;
+        GUI.DrawTexture(new Rect(center.x-size*.5f, center.y-size*.5f, size, size),
+            CursorFilled ? solidCursor : circleCursor);
+        GUI.color = tint;
+    }
+
     void OnGUI()
     {
         if (Time.timeScale == 0 || Event.current.type != EventType.Repaint || !enabled) return;
@@ -700,15 +984,7 @@ public sealed class PlayerEquipment : MonoBehaviour
                 GUI.Box(new Rect(Screen.width / 2f - 170, Screen.height - 122, 340, 27), "Backpack full · Items left nearby");
             if (Time.time < pickupToastEnd)
                 GUI.Box(new Rect(Screen.width / 2f - 100, Screen.height - 90, 200, 27), $"+{collected} {StackName(lastPickup)}");
-            if (Focused)
-            {
-                Vector2 c = Event.current.mousePosition;
-                for (int i = -1; i <= 1; i += 2)
-                {
-                    Fill(new Rect(c.x + i * 13 - 3, c.y - 1, 6, 2), Amber);
-                    Fill(new Rect(c.x - 1, c.y + i * 13 - 3, 2, 6), Amber);
-                }
-            }
+            if (DrawCombatCursor) DrawReticle(Event.current.mousePosition);
             return;
         }
         text ??= new GUIStyle(GUI.skin.label) { font = GameFont.Regular, padding = new RectOffset(), wordWrap = false, clipping = TextClipping.Clip };
@@ -716,14 +992,21 @@ public sealed class PlayerEquipment : MonoBehaviour
         Matrix4x4 old = GUI.matrix;
         Color oldTint = GUI.color;
         GUI.matrix = Matrix4x4.TRS(Origin, Quaternion.identity, Vector3.one * UIScale);
-        VillagePanel.Draw(new Rect(0, 0, Width, Height));
+        VillagePanel.Draw(new Rect(0, 0, Width, PanelHeight));
+        if (shop != null)
+        {
+            DrawShop(Pointer());
+            GUI.matrix = old;
+            GUI.color = oldTint;
+            return;
+        }
         Label(new Rect(70, 10, Width-140, 50), "Equipment", 32, Gold, false, true);
         Vector2 p = Pointer();
         Label(CloseBox, "×", 27, CloseBox.Contains(p) ? Gold : Muted, false, true);
         Fill(new Rect(28, 72, 764, 1), Border);
-        Fill(new Rect(400, 98, 1, 306), Border);
-        Label(new Rect(28, 86, 200, 30), "Equipped", 22, Gold);
-        Label(new Rect(424, 86, 200, 30), "Backpack", 22, Gold);
+        Fill(new Rect(400, 98, 1, 284), Border);
+        Label(new Rect(28, 84, 200, 30), "Equipped", 22, Gold);
+        Label(new Rect(424, 84, 200, 30), "Backpack", 22, Gold);
         int hover = Hover(p);
         for (int i = 0; i < items.Length; i++)
         {
@@ -736,22 +1019,24 @@ public sealed class PlayerEquipment : MonoBehaviour
             float inset = selected == i || match ? 2 : 1;
             VillagePanel.Fill(new Rect(r.x + inset, r.y + inset, r.width - 2*inset, r.height - 2*inset),
                 i == selected ? SelectedSlot : i == hover ? HoveredSlot : Slot);
-            if (id > 0) GUI.DrawTexture(new Rect(r.x + (worn ? 8 : 19), r.y + 8, 48, 48), icons[id]);
+            if (id > 0) GUI.DrawTexture(worn ? new Rect(r.x+9,r.y+4,40,40) : new Rect(r.x+19,r.y+7,48,48), icons[id]);
             if (worn)
             {
-                Label(new Rect(r.x+62, r.y+9, 106, 20), Slots[i], 16, Muted);
-                Label(new Rect(r.x+62, r.y+28, 106, 24), reserved ? "Two-handed" : Names[id], 18, reserved ? Gold : id == 0 ? Muted : Paper);
+                Label(new Rect(r.x+56, r.y+3, 111, 20), Slots[i], 16, Muted);
+                if (i == Utility)
+                    Label(new Rect(r.x+161, r.y+12, 180, 24), id == 0 ? "Equip a lantern" : "Belt · Saddle · Boat", 16, Muted, false, true);
+                Label(new Rect(r.x+56, r.y+21, 111, 24), reserved ? "Two-handed" : Names[id], 18, reserved ? Gold : id == 0 ? Muted : Paper);
             }
             else if (Stack(items[i]))
-                Label(new Rect(r.x, r.y+58, r.width, 22), $"{StackName(items[i])} ×{stackCounts[i]}", 16, Gold, false, true);
-            else if (id > 0) Label(new Rect(r.x, r.y+58, r.width, 22), Names[id], 16, Paper, false, true);
+                Label(new Rect(r.x, r.y+56, r.width, 22), $"{StackName(items[i])} ×{stackCounts[i]}", 16, Gold, false, true);
+            else if (id > 0) Label(new Rect(r.x, r.y+56, r.width, 22), Names[id], 16, Paper, false, true);
         }
-        Fill(new Rect(28, 422, 764, 1), Border);
+        Fill(new Rect(28, 396, 764, 1), Border);
         string hint = selected < 0 ? "Click an item, then a slot    ·    Right-click to equip or stow" :
             Stack(items[selected]) ? $"{StackName(items[selected])}   {stackCounts[selected]} / {StackLimit}    ·    Choose a backpack slot to move or combine" :
             Names[(int)items[selected]] + " selected    ·    Choose a slot or click again to cancel";
-        Label(new Rect(28, 435, 610, 34), notice ?? hint, 18, notice != null ? Paper : Gold);
-        Label(new Rect(645, 435, 150, 34), "I   /   Esc    Close", 18, Gold, false, true);
+        Label(new Rect(28, 408, 610, 34), notice ?? hint, 18, notice != null ? Paper : Gold);
+        Label(new Rect(645, 408, 150, 34), "I   /   Esc    Close", 18, Gold, false, true);
         GUI.matrix = old;
         GUI.color = oldTint;
     }
@@ -762,7 +1047,6 @@ public sealed class PlayerEquipment : MonoBehaviour
         string[] patterns = {
             "",
             "......b..../.....bwb.../....bwssb../...bwbsssb./...wb.bsssb/..bw...bssb/..w.....bb./.wb......../bwb......../wb........./b..........",
-            "....bbb..../...b...b.../...b...b.../..bbbbbbb../.bwwwwwwwb./..bgyyygb../..byyyyyb../..bgyyygb../..bgggggb../.bbbbbbbbb./..wwwwwww..",
             "..ww...ww../.wwww.wwww./wwwwwwwwwww/wwwbwwwbwww/ww.bwwwb.ww/ww.bwwwb.ww/...wwwww.../...bbgbb.../...wwwww.../...wwwww...",
             "..bbbbbgb../..wwwwwww../..wwwwwww../..www.www../..www.www../..www.www../..bwb.bwb../..www.www../..www.www../..bbb.bbb..",
             "....bb..bb./....ww..ww./....bw..bw./....ww..ww./....ww..ww./...bww.bww./..bwwwbwww./.wwwwbwww../.bbbbbbbb..",
@@ -774,7 +1058,9 @@ public sealed class PlayerEquipment : MonoBehaviour
             "....gg..gg./....hs..hs./....ss..ss./....hs..hs./....ss..ss./...bss.bss./..shssshss./.hsss.sss../.bbbbbbbb..",
             "............/.......bbb../......bohob./.....boohob./....boobbbo./...boobbob../..boobbob.../.bbbobob..../bohobob...../bhgobb....../booob......./.bbb........",
             "..hhhss...../.....hss..../......hss.../.....bwhss../....bw..hs../...bw....hs./..bw.....hs./.bw.......s./bw........../b...........",
-            "............/.....hhh..../...hhhhhss../..hhhhhssss./.hhhhhsssss./.shhhssssss./.sssss.hhhss/..ss..hhsshh/.....hsshhss/.....ssssss."
+            "............/.....hhh..../...hhhhhss../..hhhhhssss./.hhhhhsssss./.shhhssssss./.sssss.hhhss/..ss..hhsshh/.....hsshhss/.....ssssss.",
+            "....bbb..../...b...b.../...b...b.../..bbbbbbb../.bwwwwwwwb./..bgyyygb../..byyyyyb../..bgyyygb../..bgggggb../.bbbbbbbbb./..wwwwwww..",
+            "............/.....bbbb.../....byyyyb../...byyggyyb./...byggyggb./...byygggyb./..bbbyyyyb../.byyybbbb.../byyggyyb..../bggyygggb.../.bggggggb.../..bbbbbb...."
         };
         icons = new Texture2D[patterns.Length];
         for (int i = 1; i < patterns.Length; i++)
@@ -800,13 +1086,18 @@ public sealed class PlayerEquipment : MonoBehaviour
     {
         if (animator && animator.runtimeAnimatorController == combatController)
             animator.runtimeAnimatorController = originalController;
+        if (circleCursor) Destroy(circleCursor);
+        if (solidCursor) Destroy(solidCursor);
+        if (strapMesh) Destroy(strapMesh);
         if (mask) Destroy(mask);
         if (edge) Destroy(edge);
         if (icons != null) foreach (var icon in icons) if (icon) Destroy(icon);
         if (pickaxe) Destroy(pickaxe.gameObject);
+        if (folded) Destroy(folded);
+        foreach (var model in display) if (model) Destroy(model);
         if (pickaxeMesh) Destroy(pickaxeMesh);
         if (axe) Destroy(axe.gameObject);
-        if (lamp) Destroy(lamp.gameObject);
     }
 }
+
 
