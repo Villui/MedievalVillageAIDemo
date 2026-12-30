@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 // Flames, smoke, rising embers and a flickering light for the campfire model.
 // The sizes suit the sticks inside its ring of rocks. Flame Size scales the lot.
@@ -13,6 +14,8 @@ public sealed class CampFire : MonoBehaviour
     [SerializeField, Min(0)] float lightRange = 5f;
     [SerializeField, Range(0, .5f)] float flicker = .16f;
 
+    [SerializeField, Range(0, .2f)] float flameDrift = .095f;
+    float noiseOffset;
     Light glow;
     Transform rig;
     Material flameMaterial, smokeMaterial, emberMaterial;
@@ -46,7 +49,13 @@ public sealed class CampFire : MonoBehaviour
         glow.color = lightColour;
         glow.intensity = lightIntensity;
         glow.range = lightRange;
-        glow.shadows = LightShadows.None;
+        glow.shadows = LightShadows.Soft;
+        glow.shadowStrength = .78f;
+        glow.shadowNearPlane = .14f;
+        var shadows = glow.GetUniversalAdditionalLightData();
+        shadows.additionalLightsShadowResolutionTier = 1;
+        shadows.softShadowQuality = SoftShadowQuality.Medium;
+        noiseOffset = Mathf.Repeat(transform.position.x * 7.31f + transform.position.z * 13.57f, 997f);
     }
 
     static Material Paint(Shader shader, float shape, float brightness, int order)
@@ -236,15 +245,16 @@ public sealed class CampFire : MonoBehaviour
     {
         if (!glow) return;
         float t = Time.time;
-        // Two speeds of noise: a slow breathing and a quick crackle.
-        float slow = Mathf.PerlinNoise(t * 1.7f, .3f) - .5f, quick = Mathf.PerlinNoise(t * 7.5f, 4.1f) - .5f;
-        float pulse = 1 + (slow * 1.3f + quick * .7f) * flicker;
-        glow.intensity = lightIntensity * pulse;
-        glow.range = lightRange * (1 + slow * flicker * .25f);
-        glow.transform.localPosition = lightHome + new Vector3(
-            Mathf.PerlinNoise(t * 3.1f, 8.2f) - .5f, quick * .5f, Mathf.PerlinNoise(2.7f, t * 2.8f) - .5f) * .07f;
+        // A broad flame rocks slowly while its brightness crackles more quickly.
+        float swell = Noise(t * 1.8f, 0);
+        float heat = .68f * swell + .32f * Noise(t * 6.4f, 6);
+        glow.intensity = lightIntensity * (1f + Mathf.Clamp(heat, -1f, 1f) * flicker);
+        glow.range = lightRange * (1f + swell * flicker * .12f);
+        Vector3 offset = new(Noise(t * 2.1f, 11), .65f * heat, Noise(t * 1.85f, 24));
+        glow.transform.localPosition = lightHome + offset * (flameSize * flameDrift);
     }
 
+    float Noise(float time, float channel) => Mathf.PerlinNoise(noiseOffset + channel, time) * 2f - 1f;
     void OnDestroy()
     {
         if (flameMesh) Destroy(flameMesh);

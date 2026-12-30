@@ -31,7 +31,7 @@ internal sealed partial class MainQuest
         questPlants.Clear();
         mushrooms = flowers = goal == Stage.Return ? 2 : 0;
         previousWood = previousIron = -1;
-        completedUntil = 0;
+        RevealOffered = false;
 
         // Exactly what the player would be carrying on arriving at this step.
         bool axe = goal >= Stage.Report, tools = goal >= Stage.IronDelivery;
@@ -53,9 +53,14 @@ internal sealed partial class MainQuest
         if (active)
         {
             islandContact = VillageSpeaker.FindNamed("Astrid");
-            if (!islandContact || islandContact.GetComponent<IslandHuntress>()) return;
-            huntressHome = islandContact.transform.position;
-            huntressFacing = islandContact.transform.rotation;
+            if (!islandContact) return;
+            // A fresh one, so the deer scene can play again.
+            if (huntress) Object.DestroyImmediate(huntress);
+            else
+            {
+                huntressHome = islandContact.transform.position;
+                huntressFacing = islandContact.transform.rotation;
+            }
             islandContact.gameObject.AddComponent<IslandHuntress>();
         }
         else if (huntress)

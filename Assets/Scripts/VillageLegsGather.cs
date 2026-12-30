@@ -6,6 +6,8 @@ using UnityEngine;
 internal sealed partial class VillageLegs
 {
     internal const float GatherTime = 1.25f, GraspTime = .56f;
+    // Kneel on both knees, so that no raised knee juts out in front.
+    internal bool BothKnees;
 
     // Height of the knee joint above the ground when the knee is resting on it.
     const float KneeRest = .082f;
@@ -95,34 +97,40 @@ internal sealed partial class VillageLegs
         chest.rotation = Quaternion.AngleAxis(need * reach * .35f + 6 * settle, right) * chest.rotation;
 
         // Kneeling leg: knee resting on the ground, shin lying back, toes tucked under.
+        void KneelOn(int index, Vector3 standing, Quaternion rest, Vector3 standingKnee)
         {
-            var foot = feet[down];
+            var foot = feet[index];
             Vector3 hip = foot.hip.position;
             float drop = Mathf.Min(thigh * .995f, Mathf.Max(0, hip.y - kneeHeight));
             Vector3 knee = hip - Vector3.up * drop - forward * Mathf.Sqrt(Mathf.Max(0, thigh * thigh - drop * drop));
             float rise = .075f * scale;
             Vector3 ankle = knee + Vector3.up * rise - forward * Mathf.Sqrt(Mathf.Max(0, shin * shin - rise * rise));
             // The foot swings back just off the ground on the way down and up.
-            Vector3 target = Vector3.Lerp(standingDown, ankle, kneel)
+            Vector3 target = Vector3.Lerp(standing, ankle, kneel)
                 + Vector3.up * (.06f * scale * Mathf.Sin(kneel * Mathf.PI));
-            Vector3 bend = Vector3.Slerp(downKnee.normalized, (forward * .4f - Vector3.up).normalized, kneel);
+            Vector3 bend = Vector3.Slerp(standingKnee.normalized, (forward * .4f - Vector3.up).normalized, kneel);
             Bend(foot.hip, foot.knee, foot.ankle, target, bend);
-            foot.ankle.rotation = Quaternion.Slerp(downRest,
+            foot.ankle.rotation = Quaternion.Slerp(rest,
                 Quaternion.AngleAxis(70, right) * Yaw(stance) * foot.bind, kneel);
             if (foot.toes)
                 foot.toes.rotation = Quaternion.AngleAxis(-62 * kneel, right) * foot.toes.rotation;
         }
+        KneelOn(down, standingDown, downRest, downKnee);
 
-        // Front foot: a short step forward, flat on the ground with the knee up.
+        if (BothKnees) KneelOn(front, standingFront, frontRest, frontKnee);
+        else
         {
-            var foot = feet[front];
-            Vector3 planted = actor.position + forward * (.3f * scale) - right * (side * .16f * scale);
-            planted.y = GroundAt(planted) + foot.home.y;
-            Vector3 target = Vector3.Lerp(standingFront, planted, kneel)
-                + Vector3.up * (.1f * scale * Mathf.Sin(kneel * Mathf.PI));
-            Vector3 bend = Vector3.Slerp(frontKnee.normalized, (forward + Vector3.up * .5f).normalized, kneel);
-            Bend(foot.hip, foot.knee, foot.ankle, target, bend);
-            foot.ankle.rotation = Quaternion.Slerp(frontRest, Yaw(stance) * foot.bind, kneel);
+            // Front foot: a short step forward, flat on the ground with the knee up.
+            {
+                var foot = feet[front];
+                Vector3 planted = actor.position + forward * (.3f * scale) - right * (side * .16f * scale);
+                planted.y = GroundAt(planted) + foot.home.y;
+                Vector3 target = Vector3.Lerp(standingFront, planted, kneel)
+                    + Vector3.up * (.1f * scale * Mathf.Sin(kneel * Mathf.PI));
+                Vector3 bend = Vector3.Slerp(frontKnee.normalized, (forward + Vector3.up * .5f).normalized, kneel);
+                Bend(foot.hip, foot.knee, foot.ankle, target, bend);
+                foot.ankle.rotation = Quaternion.Slerp(frontRest, Yaw(stance) * foot.bind, kneel);
+            }
         }
 
         // Eyes on the plant going down, then following it in to the belt.

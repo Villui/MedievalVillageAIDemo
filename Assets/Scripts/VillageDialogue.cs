@@ -13,13 +13,7 @@ internal sealed class VillageDialogue
     float elapsed;
     string displayed;
     const float LettersPerSecond = 32f;
-    static readonly string[] RideLines = {
-        "First time through these gates?",
-        "Aye. Where can I find supplies?",
-        "I'll let you off by the market. Look for the stalls by the well.",
-        "Thanks for the lift. Where are you headed?",
-        "The camp past the signpost. Come share our fire sometime."
-    };
+    static string[] RideLines => QuestDialogue.Lines("cart_ride");
     float rideTime;
     bool automatic;
     // Both riders look over the same side of the cart, from opposite seats.
@@ -28,18 +22,36 @@ internal sealed class VillageDialogue
         // Begin turning just before a cue and ease back only once the line ends.
         float t=rideTime-FirstCue;
         float hold=Mathf.SmoothStep(0,1,1+t/.45f)*
-            Mathf.SmoothStep(0,1,1+(RideLines.Length*LineTime-t)/.4f);
+            Mathf.SmoothStep(0,1,1+(LineStart(RideLines.Length)-t)/.4f);
         float speaking=0;
-        for(int i=0;i<RideLines.Length;i+=2)
+        for(int i=0;i<RideLines.Length;i++)
         {
-            float local=t-i*LineTime;
-            speaking+=Mathf.SmoothStep(0,1,1+local/.45f)*
-                Mathf.SmoothStep(0,1,1+(LineTime-local)/.45f);
+            if (Says(RideLines,i,false)) continue;
+            speaking+=Mathf.SmoothStep(0,1,1+(t-LineStart(i))/.45f)*
+                Mathf.SmoothStep(0,1,1+(LineStart(i+1)-t)/.45f);
         }
         passenger=-hold*48;
         driver=hold*speaking*58;
     }
-    const float FirstCue=VillageWagon.OpeningSeconds, LineTime=3.4f;
+    // Halvor speaks up a second before the quiet stretch ends. The cart stops about
+    // RideWindow seconds later, so everything has to be said by then.
+    const float FirstCue=VillageWagon.OpeningSeconds-1f, ReadPause=1.6f, RideWindow=19f;
+
+    // Seconds after the first cue that a line begins. Each line stays up while it types
+    // and then for a pause to read it, which shrinks if the script would overrun.
+    static float LineStart(int index)
+    {
+        var lines = RideLines;
+        float all = 0, before = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            float typing = lines[i].Length / LettersPerSecond;
+            all += typing;
+            if (i < index) before += typing;
+        }
+        float pause = Mathf.Clamp((RideWindow - all) / Mathf.Max(1, lines.Length), 0, ReadPause);
+        return before + pause * index;
+    }
 
     internal void DrawOpeningFade()
     {
@@ -54,12 +66,19 @@ internal sealed class VillageDialogue
         GUI.color=previous;
     }
     string Current => automatic ? RideLines[line] : conversation[line];
+    bool PlayerSpeaking => Says(automatic ? RideLines : conversation, line, !automatic);
+
+    // Lines from the CSV name their speaker. Idle and trader lines, set on the
+    // characters themselves, simply take turns.
+    static bool Says(string[] lines, int index, bool playerStarts) =>
+        QuestDialogue.TryGetSpeaker(lines, index, out bool player) ? player : index % 2 == (playerStarts ? 0 : 1);
 
     internal void Ride(Transform player, Transform driver, float yaw, float dt)
     {
         if (!driver) { Close(); return; }
         rideTime += dt;
-        int cue = Mathf.FloorToInt((rideTime - FirstCue) / LineTime);
+        int cue = rideTime < FirstCue ? -1 : 0;
+        while (cue >= 0 && cue < RideLines.Length && rideTime - FirstCue >= LineStart(cue + 1)) cue++;
         if (cue < 0)
         {
             // Bake one portrait per frame beneath the opening fade.
@@ -198,7 +217,13 @@ internal sealed class VillageDialogue
                 left = VillagePortrait.Capture(player, yaw-player.eulerAngles.y+18);
                 if (warming) return;
             }
-            if (!right) right = VillagePortrait.Capture(partner,(automatic || warming) ? 40 : -18);
+            if (!right)
+            {
+                void Photograph() => right = VillagePortrait.Capture(partner,(automatic || warming) ? 40 : -18);
+                // Astrid bends over the deer, which would leave her portrait looking at the ground.
+                if (partner.TryGetComponent<IslandHuntress>(out var huntress)) huntress.WithHeadRaised(Photograph);
+                else Photograph();
+            }
         }
         catch
         {
@@ -241,7 +266,7 @@ internal sealed class VillageDialogue
         }
         else if (automatic || speaker)
         {
-            bool player = line % 2 == (automatic ? 1 : 0);
+            bool player = PlayerSpeaking;
             VillagePanel.Draw(new Rect(0,0,940,170));
             Portrait(13,left,player);
             Portrait(781,right,!player);

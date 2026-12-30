@@ -4,41 +4,14 @@ using static VillagePanel;
 // One journal per player. Each step uses the normal alternating dialogue controls.
 internal sealed partial class MainQuest
 {
-    enum Stage { Cart, Watch, Herbalist, Gather, Return, Market, Report, Logging, Deliver, Forge, Mining, IronDelivery, Crossing, Island, Done }
+    enum Stage { Cart, Watch, Herbalist, Gather, Return, Market, Report, Logging, Deliver, Forge, Mining, IronDelivery, Crossing, Island, Reveal, Warn }
     Stage stage;
-    static readonly string[] watch = {
-        "I just came in with Halvor. Any work going in town?",
-        "See that woodshed? Last week the logs came up to the rafters.",
-        "Where did it all go?",
-        "Cold nights. We're running out of firewood. Could you help us fell a few trees?",
-        "I can swing an axe, but I don't own one. And my purse is empty.",
-        "Find Freya, our herbalist. She pays good coin for anyone willing to gather plants."
-    };
-    static readonly string[] herbs = {
-        "Eirik says you need a hand gathering plants.",
-        "I do. Go out the east gate and turn right. Look in the grass beside the road.",
-        "What am I looking for?",
-        "Two red mushrooms with white spots. Pick only the biggest, most mature ones.",
-        "And the flowers?",
-        "Two bunches in full bloom. Take the biggest ones and leave the little ones to grow.",
-        "Eirik needs woodcutters. Will that earn me enough for an axe?",
-        "Aye. Bring me all four and I'll pay you ten coins. That's the price of an axe at the market."
-    };
-    static readonly string[] noRoomForCoins = {
-        "I have the four plants you asked for.",
-        "Good. Make a little room in your pack first, so you have somewhere to put your coins."
-    };
+    static string[] watch => QuestDialogue.Lines("eirik_firewood_request");
+    static string[] herbs => QuestDialogue.Lines("freya_gather_request");
+    static string[] noRoomForCoins => QuestDialogue.Lines("freya_no_room_for_coins");
     const int Payment = 10;
-    static readonly string[] reminder = {
-        "Where did you say to look?",
-        "Turn right outside the east gate. Look for the largest spotted red caps and the biggest flowers."
-    };
-    static readonly string[] payment = {
-        "Two spotted mushrooms and two bunches of flowers. How did I do?",
-        "Just right. Here's your ten coins. Look for the trader on the west side of the market.",
-        "Thank you, Freya. I'll get to work on that firewood.",
-        "Good. My hearth's down to the last log."
-    };
+    static string[] reminder => QuestDialogue.Lines("freya_gather_reminder");
+    static string[] payment => QuestDialogue.Lines("freya_payment");
 
     const int RequiredWood = 20;
     const int VillageShare = 15;
@@ -50,64 +23,16 @@ internal sealed partial class MainQuest
     internal VillageHorse Bracken { get; private set; }
     int previousWood = -1;
     string woodText;
-    static readonly string[] assignment = {
-        "I've got my axe, Eirik. How much wood do you need?",
-        "Twenty logs. That'll keep the village hearths going for a few more days.",
-        "Where should I start?",
-        "Past the west gate. Fell a tree, then chop the fallen trunk into logs. Bring them back to me.",
-        "Twenty logs is a long haul on foot.",
-        "Then take Bracken. That chestnut coming through the west gate is yours to keep.",
-        "How do I call him back?",
-        "Just whistle. He knows his way back to you."
-    };
-    static readonly string[] shortfall = {
-        "How many logs did you need again?",
-        "Twenty in all. Chop the fallen trunks outside the walls and bring the logs here."
-    };
-    static readonly string[] delivery = {
-        "Twenty logs, just as you asked. Where do you want them?",
-        "Leave fifteen here. That'll keep the hearths going for a few days.",
-        "What about the other five?",
-        "Take them to Torsten, our blacksmith. His forge went cold this morning."
-    };
-    static readonly string[] forge = {
-        "Eirik sent me with five logs for your forge.",
-        "Thank you! I was down to burning the legs off my stool.",
-        "That would make for a long day on your feet.",
-        "It would. And since you're here, could you do me one more kindness?",
-        "What do you need?",
-        "Fifteen pieces of iron. Follow the road west to the signpost, then take the path up the hill.",
-        "How will I spot the ore in the dark?",
-        "Look for pale veins in the big rock. Take my pickaxe and this lantern. It clips to your belt in the utility slot.",
-        "And when I'm on Bracken?",
-        "Hang it by the saddle. Now, bring me that iron and I can get back to work."
-    };
-    static readonly string[] makeRoom = {
-        "I've brought your firewood.",
-        "Make a little room in your pack first. I've a pickaxe and a lantern for you."
-    };
-    static readonly string[] mineReminder = {
-        "Which way to the iron again?",
-        "West past the gate, then uphill at the signpost. Strike the pale veins with the pickaxe."
-    };
-    static readonly string[] ironDelivery = {
-        "Fifteen pieces of iron from the western hill. Will that do?",
-        "Aye, that's the lot! Now I can mend the ploughs before the frost sets in.",
-        "Shall I leave the pickaxe and lantern here?",
-        "Keep them. Listen, I heard someone cry out for help on the island. Then it went quiet.",
-        "Is there a way across?",
-        "Take the boat by the docks. Row over and see who needs help. Hurry!"
-    };
-    static readonly string[] islandMeeting = {
-        "Astrid! Torsten heard a cry for help. Are you hurt?",
-        "I'm all right. I called out when I found this animal at the water's edge.",
-        "There's blood in the shallows. Did you see what killed it?",
-        "No. By the time I got here it was already dead. Watch your step. I want a closer look at these tracks."
-    };
-    static readonly string[] shoreReminder = {
-        "Have you found any more tracks?",
-        "Just these. The water's already washing them away."
-    };
+    static string[] assignment => QuestDialogue.Lines("eirik_logging_request");
+    static string[] shortfall => QuestDialogue.Lines("eirik_logging_reminder");
+    static string[] delivery => QuestDialogue.Lines("eirik_log_delivery");
+    static string[] forge => QuestDialogue.Lines("torsten_iron_request");
+    static string[] makeRoom => QuestDialogue.Lines("torsten_no_room_for_tools");
+    static string[] mineReminder => QuestDialogue.Lines("torsten_iron_reminder");
+    static string[] ironDelivery => QuestDialogue.Lines("torsten_iron_delivery");
+    static string[] islandMeeting => QuestDialogue.Lines("astrid_island_meeting");
+    static string[] undeadReveal => QuestDialogue.Lines("astrid_undead_reveal");
+    static string[] warnReminder => QuestDialogue.Lines("astrid_warn_reminder");
     // Ordered along the grassy shoulder outside the east gate. Pick in any order.
     static readonly Vector3[] sites = {
         new(26.63f,1f,118.51f), new(28.95f,.98f,117.22f),
@@ -137,10 +62,20 @@ internal sealed partial class MainQuest
     int mushrooms, flowers;
     string gatherText;
     Transform seller;
-    float completedUntil;
+    // Astrid starts the talk after the deer scene by herself, but only once.
+    internal bool RevealOffered;
     VillageSpeaker target, islandContact;
     bool IsObjective(VillageSpeaker npc) =>
-        stage is Stage.Crossing or Stage.Island ? npc == islandContact : npc.Name == Speaker;
+        stage is Stage.Crossing or Stage.Island or Stage.Reveal ? npc == islandContact : npc.Name == Speaker;
+    IslandHuntress Huntress => islandContact ? islandContact.GetComponent<IslandHuntress>() : null;
+    // The deer scene is playing, and the player stands and watches.
+    internal bool CutsceneRunning => stage == Stage.Reveal && Huntress && Huntress.Revealing;
+    internal VillageSpeaker TakeCutsceneTalk()
+    {
+        if (stage != Stage.Reveal || RevealOffered || !Huntress || Huntress.Revealing) return null;
+        RevealOffered = true;
+        return islandContact;
+    }
     Mesh pillar;
     Material light;
     GUIStyle text;
@@ -158,17 +93,19 @@ internal sealed partial class MainQuest
         Stage.Watch or Stage.Report or Stage.Logging or Stage.Deliver => "Eirik",
         Stage.Herbalist or Stage.Gather or Stage.Return => "Freya",
         Stage.Forge or Stage.Mining or Stage.IronDelivery => "Torsten",
+        Stage.Warn => "Eirik",
         _ => null
     };
 
     internal string[] Conversation(VillageSpeaker npc)
     {
-        if (npc == islandContact && stage == Stage.Done) return shoreReminder;
+        if (npc == islandContact && stage == Stage.Warn) return warnReminder;
         if (!IsObjective(npc)) return npc.Lines;
         return stage switch {
             Stage.Report => assignment, Stage.Logging => shortfall, Stage.Deliver => delivery,
             Stage.Forge => equipment.CanAcceptForgeTools(ForgeShare) ? forge : makeRoom,
-            Stage.Mining => mineReminder, Stage.IronDelivery => ironDelivery, Stage.Crossing => shoreReminder, Stage.Island => islandMeeting,
+            Stage.Mining => mineReminder, Stage.IronDelivery => ironDelivery, Stage.Crossing or Stage.Island => islandMeeting,
+            Stage.Reveal => CutsceneRunning ? npc.Lines : undeadReveal,
             Stage.Watch => watch, Stage.Herbalist => herbs,
             Stage.Gather => reminder,
             Stage.Return => equipment.CanReceiveCoins(Payment) ? payment : noRoomForCoins, _ => npc.Lines
@@ -204,10 +141,15 @@ internal sealed partial class MainQuest
                 stage = Stage.Crossing;
                 break;
 
+            case Stage.Crossing:
             case Stage.Island:
-                stage = Stage.Done;
-                completedUntil = Time.time + 4f;
-                Dispose();
+                if (conversation != islandMeeting || !Huntress) break;
+                stage = Stage.Reveal;
+                RevealOffered = false;
+                Huntress.BeginReveal();
+                break;
+            case Stage.Reveal:
+                if (conversation == undeadReveal) stage = Stage.Warn;
                 break;
             case Stage.Watch: stage = Stage.Herbalist; break;
             case Stage.Herbalist:
@@ -386,13 +328,14 @@ internal sealed partial class MainQuest
         Stage.Crossing => "Take a boat to the island",
         Stage.Island => "Investigate the cry near the shore",
         Stage.Market => "Buy a market axe",
-        _ => "Quest complete"
+        Stage.Reveal => "Hear Astrid out",
+        Stage.Warn => "Warn the village",
+        _ => ""
     };
 
     internal void Draw()
     {
-        if (Event.current.type != EventType.Repaint || stage == Stage.Cart ||
-            (stage == Stage.Done && Time.time >= completedUntil)) return;
+        if (Event.current.type != EventType.Repaint || stage == Stage.Cart) return;
         text ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft, font = GameFont.Regular };
         var old = GUI.matrix;
         float scale = Mathf.Min(Screen.width / 1152f, Screen.height / 680f, 1.65f);
@@ -412,12 +355,12 @@ internal sealed partial class MainQuest
 
     internal void Mark(Camera camera)
     {
-        if (!camera || stage == Stage.Cart || stage == Stage.Gather || stage == Stage.Logging || stage == Stage.Mining || stage == Stage.Done) return;
+        if (!camera || stage == Stage.Cart || stage == Stage.Gather || stage == Stage.Logging || stage == Stage.Mining || CutsceneRunning) return;
         Vector3 position;
         if (stage == Stage.Market) position = Market + Vector3.up*2.35f;
         else
         {
-            if (!target || !target.isActiveAndEnabled) target = stage is Stage.Crossing or Stage.Island ? islandContact : VillageSpeaker.FindNamed(Speaker);
+            if (!target || !target.isActiveAndEnabled) target = stage is Stage.Crossing or Stage.Island or Stage.Reveal ? islandContact : VillageSpeaker.FindNamed(Speaker);
             if (!target) return;
             position = target.transform.position + Vector3.up*2.12f;
         }

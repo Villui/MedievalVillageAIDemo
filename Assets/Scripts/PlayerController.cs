@@ -12,13 +12,82 @@ public partial class PlayerController : MonoBehaviour
     [Header("Locomotion")]
     [SerializeField, Min(0.1f)] private float walkSpeed = 1.5f;
     [SerializeField, Min(0.1f)] private float runSpeed = 3f;
+    [SerializeField, Range(.08f, .5f)] private float runTransitionSeconds = .22f;
     [SerializeField, Range(0.25f, 0.65f)] private float waistFraction = 0.50f;
     [SerializeField, Range(.1f, 1f)] private float focusSpeedMultiplier = .56f;
     [SerializeField, Min(1)] private float aimDegreesPerSecond = 720f;
     private MeshCollider water;
     private float immersion;
+    [SerializeField, Range(0, 12)] float runLeanDegrees = 7f;
+    [Tooltip("How far the run clip's forward lean is straightened. 0 leaves it as animated.")]
+    [SerializeField, Range(0, 35)] float runUprightDegrees = 33f;
+    [Tooltip("How far the feet reach in front and behind, compared with the run clip.")]
+    [SerializeField, Range(.6f, 1f)] float runStrideScale = .8f;
+    [Tooltip("How far the hands swing while running, compared with the run clip.")]
+    [SerializeField, Range(.5f, 1f)] float runArmSwing = .75f;
+    [Tooltip("How much of the running elbow bend is opened out. 0 keeps the clip's bend.")]
+    [SerializeField, Range(0, .8f)] float runArmOpen = .18f;
+    [Tooltip("Extra degrees the arms are drawn in while running, on top of Elbow Tuck.")]
+    [SerializeField, Range(0, 12)] float runArmTuck = 5f;
+    [Tooltip("How far the elbows are drawn in towards the body on foot, in degrees.")]
+    [SerializeField, Range(0, 15)] float elbowTuck = 6f;
+    [Tooltip("How much higher the hips ride while running, which straightens the legs.")]
+    [SerializeField, Range(0, .15f)] float runHipRaise = .09f;
+    [Tooltip("How far the trailing and swinging leg is opened out at the knee.")]
+    [SerializeField, Range(0, .3f)] float runKneeOpen = .16f;
+    [Tooltip("Shoulder twist while running, in degrees. Sway and nod scale with it.")]
+    [SerializeField, Range(0, 18)] float runBodySwing = 3f;
+    [Tooltip("How much of the run clip's own shoulder twist is taken out.")]
+    [SerializeField, Range(0, 1)] float runTwistCalm = .65f;
+    [Tooltip("Degrees the neck is drawn back while running, bringing the head over the shoulders.")]
+    [SerializeField, Range(0, 30)] float runHeadBack = 14f;
+    [Tooltip("Brings the swinging foot forward sooner, leaving longer to set it down.")]
+    [SerializeField, Range(0, .48f)] float runSwingLead = .46f;
+    [Tooltip("Gets each foot out in front sooner and lowers it more slowly from there.")]
+    [SerializeField, Range(0, .3f)] float runFootHang = .26f;
+    [Tooltip("Slows the run cycle while a leg swings forward. 1 gives the swing the clip's own speed, more is slower.")]
+    [SerializeField, Range(0, 2.5f)] float runSwingTime = 1.3f;
+    [Tooltip("Applies the run posture, arm and leg settings on top of the run clip. They were tuned for the old Sprint clip.")]
+    [SerializeField] bool runClipAdjustments = false;
+    [SerializeField, Range(0, .4f)] float sharpTurnSlowdown = .24f;
+    [Tooltip("Seconds to ease from walking into the sprint clip and full running speed.")]
+    [SerializeField, Range(.15f, .8f)] float sprintWindupSeconds = .4f;
+    [Tooltip("Seconds to ease back to walking speed and walking IK after releasing Shift.")]
+    [SerializeField, Range(.15f, .8f)] float sprintWindDownSeconds = .4f;
+    [Tooltip("Time for the two settling steps when movement keys are released at a run.")]
+    [SerializeField, Range(.32f, .65f)] float runStopSeconds = .46f;
+    float stopElapsed;
+    Vector3 stopVelocity;
+    bool stoppingRun;
+    float NextWalkBlend => Mathf.MoveTowards(runBlend, 0f, Time.deltaTime / sprintWindDownSeconds);
+    float NextSprintBlend => Mathf.MoveTowards(runBlend, 1f, Time.deltaTime / sprintWindupSeconds);
+    Animator runAnimator;
+    int sprintLayer;
+    int walkLayer = -1, walkArmLayer = -1;
+    float walkBlend, walkWeight, walkPhase, shoulderYaw;
+    [Tooltip("How much of the Walking clip's upper body shows while walking. The legs stay procedural.")]
+    [SerializeField, Range(0, 1)] float walkUpperBody = 1f;
+    [Tooltip("Forward and backward walking swing. Diagonals use 45% of this and sideways steps use 10%.")]
+    [SerializeField, Range(0f, 1f)] float baseWalkArmSwing = .92f;
+    float swingDirection = 1f, swingRate, walkBlendRate;
+    [SerializeField, Range(.05f, .3f)] float armBlendTime = .14f;
+    [Tooltip("Point in the Walking clip where the left foot strikes, to time the arms to the steps.")]
+    [SerializeField, Range(0, 1)] float walkStrikePhase = .26f;
+    [Tooltip("Slightly longer, narrower steps with a straighter standing leg.")]
+    [SerializeField] bool walkRefinements = true;
+    [Tooltip("How much of the shoulders' twist and side lean is taken out while walking.")]
+    [SerializeField, Range(0, 1)] float walkTorsoCalm = .75f;
+    [Tooltip("How far the hips shift from side to side while walking. 1 is the old amount.")]
+    [SerializeField, Range(0, 1)] float walkHipSway = .35f;
+    [Tooltip("How still the head is held side to side while walking. 1 is completely still.")]
+    [SerializeField, Range(0, 1)] float walkHeadSteady = .9f;
+    [Tooltip("Degrees the upper body tips forward while walking.")]
+    [SerializeField, Range(0, 15)] float walkSpineLean = 10f;
+    float runBlend, runBank, turnPenalty;
+    bool runningOnFoot;
     private readonly RaycastHit[] groundHits = new RaycastHit[16];
-    private Vector3 planarVelocity;
+    private Vector3 planarVelocity, walkAcceleration;
+    [SerializeField, Range(.025f, .14f)] float walkResponse = .068f;
     [SerializeField, Range(.25f, .5f)] private float playerRadius = .34f;
     private CharacterController motor;
     private float standingHeight, standingRadius, duck;
@@ -43,7 +112,9 @@ public partial class PlayerController : MonoBehaviour
     private PlayerEquipment equipment;
     private PauseMenu pauseMenu;
     private VillageVisibility visibility;
-    private float aimYaw;
+    private float aimYaw, mouseYaw, turnVelocity;
+    private bool easingRunTurn;
+    [SerializeField, Range(.06f, .2f)] private float runTurnSmoothing = .105f;
     [SerializeField, Range(15, 75)] private float turnThreshold = 45f;
 
     private void Awake()
@@ -63,7 +134,7 @@ public partial class PlayerController : MonoBehaviour
         standingCenter = motor.center;
         view = GetComponentInChildren<Camera>();
         cameraHome = view.transform.localPosition;
-        aimYaw = transform.eulerAngles.y;
+        mouseYaw = aimYaw = transform.eulerAngles.y;
         var surface = GameObject.Find("Landscape/Water");
         if (surface != null) water = surface.GetComponent<MeshCollider>();
         if (water != null) Physics.IgnoreCollision(motor, water, true);
@@ -92,6 +163,10 @@ public partial class PlayerController : MonoBehaviour
 
     void Start()
     {
+        runAnimator = GetComponentInChildren<Animator>();
+        sprintLayer = runAnimator ? runAnimator.GetLayerIndex("Sprint") : -1;
+        walkLayer = runAnimator ? runAnimator.GetLayerIndex("Walk") : -1;
+        walkArmLayer = runAnimator ? runAnimator.GetLayerIndex("Walk Arms") : -1;
         population = GetComponent<VillagePopulation>();
         if (!startInCart || gameObject.scene.name != "VikingVillage" ||
             !population) return;
@@ -832,6 +907,58 @@ public partial class PlayerController : MonoBehaviour
 
     private void Update()
     {
+        runningOnFoot = false;
+        UpdatePlayer();
+        if (Time.deltaTime <= 0 || !runAnimator || sprintLayer < 0) return;
+        float speed = motor.enabled ? Vector3.ProjectOnPlane(motor.velocity, Vector3.up).magnitude : 0;
+        bool onFoot = !passenger && !horse && !aboard && !climbing && !gathering;
+        bool animate = runningOnFoot && motor.isGrounded && speed > walkSpeed * .85f && duck < .15f;
+        if (!onFoot) runBlend = 0;
+        else if (animate) runBlend = NextSprintBlend;
+        else if (stoppingRun) runBlend = Mathf.MoveTowards(runBlend, 0, Time.deltaTime / (runStopSeconds * .65f));
+        else runBlend = !equipment.Guard && speed > .1f ? NextWalkBlend :
+            Mathf.MoveTowards(runBlend, 0f, Time.deltaTime / .2f);
+        runAnimator.SetLayerWeight(sprintLayer, Mathf.SmoothStep(0, 1, runBlend));
+        if (walkLayer >= 0)
+        {
+            float walking = onFoot && motor.isGrounded ? Mathf.Clamp01(speed / (walkSpeed * .8f)) : 0;
+            // Brief speed dips on a reversal should not switch the upper body to idle.
+            if (onFoot)
+                walkBlend = Mathf.SmoothDamp(walkBlend, walking, ref walkBlendRate, .095f);
+            else walkBlend = walkBlendRate = 0f;
+            walkWeight = walkUpperBody * Mathf.SmoothStep(0, 1, walkBlend) *
+                (1 - Mathf.SmoothStep(0, 1, runBlend)) * (1 - equipment.AttackWeight);
+            runAnimator.SetLayerWeight(walkLayer, walkWeight);
+            // Fold both travel axes so forward and reverse share the same 0–90 degree curve.
+            float facing = walkWeight > .01f ? shoulderYaw : aimYaw;
+            Vector3 localTravel = onFoot && motor.enabled
+                ? Quaternion.Euler(0, -facing, 0) * motor.velocity : Vector3.zero;
+            if (localTravel.x * localTravel.x + localTravel.z * localTravel.z > .01f)
+            {
+                float angle = Mathf.Atan2(Mathf.Abs(localTravel.x), Mathf.Abs(localTravel.z));
+                float degrees = angle * Mathf.Rad2Deg;
+                float targetSwing = degrees <= 45f
+                    ? Mathf.Lerp(1f, .45f, degrees / 45f)
+                    : Mathf.Lerp(.45f, .10f, (degrees - 45f) / 45f);
+                // Keep the blend velocity continuous when a second turn interrupts the first.
+                if (walkWeight < .01f)
+                {
+                    swingDirection = targetSwing;
+                    swingRate = 0f;
+                }
+                else swingDirection = Mathf.SmoothDamp(swingDirection, targetSwing, ref swingRate, armBlendTime);
+            }
+            // Blend the whole arm and hand pose toward idle, independently of torso and foot IK.
+            if (walkArmLayer >= 0) runAnimator.SetLayerWeight(walkArmLayer, walkWeight * swingDirection);
+        }
+        runAnimator.speed = runBlend > 0 && legs != null ? legs.ClipSpeed : 1;
+
+        float bank = animate ? Mathf.Clamp(turnVelocity / 600f, -1, 1) * Mathf.Clamp01(speed/runSpeed) : 0;
+        runBank = Mathf.Lerp(runBank, bank * runLeanDegrees, 1 - Mathf.Exp(-15 * Time.deltaTime));
+    }
+
+    private void UpdatePlayer()
+    {
         var keys = Keyboard.current;
         dialogue.Prompt = null;
         // Inventory and conversations already use Escape to close their own panels.
@@ -840,6 +967,7 @@ public partial class PlayerController : MonoBehaviour
 #if DEBUG
         if (TestShortcut(keys)) return;
 #endif
+        if (passenger || horse || aboard || climbing || gathering) stoppingRun = false;
         if (passenger) { FollowCart(); return; }
         dialogue.Quest.RefreshResources();
         if (horse) { Ride(keys); return; }
@@ -847,14 +975,47 @@ public partial class PlayerController : MonoBehaviour
         if (climbing) { MoveOnLadder(keys); return; }
         if (gathering) { Gather(); return; }
         equipment.Stow(Whistling && equipment.HasPickaxe);
-        bool inputCaptured = dialogue.Active;
-        if (inputCaptured) dialogue.Advance(keys, transform);
+        Vector2 input = Vector2.zero;
+        if (keys != null)
+        {
+            input.x = keys.dKey.ReadValue() - keys.aKey.ReadValue();
+            input.y = keys.wKey.ReadValue() - keys.sKey.ReadValue();
+        }
+
+        // The camera is a child, so keep the player root's orientation fixed.
+        Vector3 forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        bool shift = keys != null && (keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed);
+        Vector3 direction = (forward * input.y + right * input.x).normalized;
+        bool sprint = shift && direction != Vector3.zero && !equipment.Attacking
+            && Mouse.current?.rightButton.isPressed != true;
+        float travelYaw = sprint ? Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg : aimYaw;
+        bool freeToStop = direction == Vector3.zero && motor.isGrounded && !equipment.Guard &&
+            Mouse.current?.rightButton.isPressed != true && !dialogue.Active && !equipment.Open;
+        if (stoppingRun && direction != Vector3.zero)
+            planarVelocity = direction * Mathf.Max(0, Vector3.Dot(planarVelocity, direction));
+        if (!freeToStop || stopElapsed >= runStopSeconds) stoppingRun = false;
+        if (freeToStop && State == MovementState.Running && !stoppingRun)
+        {
+            // Use real motion so running against a wall cannot build up momentum.
+            stopVelocity = Vector3.ProjectOnPlane(motor.velocity, Vector3.up);
+            stopVelocity = Vector3.ClampMagnitude(stopVelocity, planarVelocity.magnitude);
+            stoppingRun = stopVelocity.magnitude > walkSpeed;
+            stopElapsed = 0;
+            if (stoppingRun) turnVelocity = 0;
+        }
+        if (!dialogue.Active)
+        {
+            var speaks = dialogue.Quest.TakeCutsceneTalk();
+            if (speaks) dialogue.StartConversation(transform, speaks, aimYaw);
+        }
+        bool inputCaptured = dialogue.Active || dialogue.Quest.CutsceneRunning;
+        if (dialogue.Active) dialogue.Advance(keys, transform);
+        else if (dialogue.Quest.CutsceneRunning) { }
         else if (Whistling || !equipment.Menu(keys))
         {
-            // Track the camera continuously. Only the current strike uses the committed yaw.
-            UpdateAim();
-            bool sprint = keys != null && (keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed)
-                && (keys.wKey.isPressed || keys.aKey.isPressed || keys.sKey.isPressed || keys.dKey.isPressed);
+            if (stoppingRun) ReadMouseAim();
+            else UpdateAim(sprint, travelYaw);
             inputCaptured = !Whistling && !tower && motor.isGrounded && immersion < .05f && !sprint &&
                 State == MovementState.Walking && !equipment.Guard && Mouse.current?.rightButton.isPressed != true &&
                 dialogue.TryStart(transform, keys, aimYaw);
@@ -867,6 +1028,8 @@ public partial class PlayerController : MonoBehaviour
                 aimYaw = dialogue.FaceEachOther(transform, aimYaw);
                 lookAhead = 0;
             }
+            stoppingRun = false;
+            State = MovementState.Walking;
             planarVelocity = Vector3.zero;
             if (!motor.isGrounded) verticalSpeed += Physics.gravity.y * Time.deltaTime;
             else verticalSpeed = -2f;
@@ -890,36 +1053,76 @@ public partial class PlayerController : MonoBehaviour
             if (Interact(pressed) && pressed) return;
         }
         if (!Whistling) equipment.Combat(aimYaw);
-        Vector2 input = Vector2.zero;
-        if (keys != null)
+        State = sprint ? MovementState.Running : MovementState.Walking;
+        // Hold walking pace through the first part of a large turn.
+        float error = Mathf.Abs(Mathf.DeltaAngle(aimYaw, travelYaw));
+        runningOnFoot = sprint;
+        float speed = sprint ? Mathf.Lerp(walkSpeed, runSpeed, Mathf.InverseLerp(75f, 10f, error)) : walkSpeed;
+        bool cornering = sprint && planarVelocity.magnitude > walkSpeed + .04f;
+        // Steer the existing momentum through the turn rather than cancelling opposing vectors.
+        if (cornering)
         {
-            input.x = keys.dKey.ReadValue() - keys.aKey.ReadValue();
-            input.y = keys.wKey.ReadValue() - keys.sKey.ReadValue();
+            float angle = Vector3.Angle(planarVelocity, direction);
+            float severity = Mathf.InverseLerp(10f, 165f, angle);
+            turnPenalty = Mathf.MoveTowards(turnPenalty, severity, Time.deltaTime * (severity > turnPenalty ? 10f : 3f));
+            speed = runSpeed * (1f - sharpTurnSlowdown * turnPenalty);
         }
-
-        // The camera is a child, so keep the player root's orientation fixed.
-        Vector3 forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
-        Vector3 right = Vector3.Cross(Vector3.up, forward);
-        bool shift = keys != null && (keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed);
-        Vector3 direction = (forward * input.y + right * input.x).normalized;
-        // The visual rig turns independently of the camera and controller root.
-        Vector3 facing = Quaternion.Euler(0f, aimYaw, 0f) * Vector3.forward;
-        bool outsideCone = input.sqrMagnitude > 0 &&
-            Vector3.Dot(direction, facing) < -0.00001f; // Include both 90-degree boundaries of the forward half-plane.
-        State = shift && !equipment.Guard && !outsideCone && input.sqrMagnitude > 0 ? MovementState.Running : MovementState.Walking;
-        float speed = State == MovementState.Running ? runSpeed : walkSpeed;
+        else turnPenalty = 0;
+        // Match the speed ramp to the pose blend, without delaying input or braking on a quick re-press.
+        if (sprint && runBlend < 1f)
+        {
+            float ramp = Mathf.SmoothStep(walkSpeed, runSpeed, NextSprintBlend);
+            speed = Mathf.Min(speed, Mathf.Max(planarVelocity.magnitude, ramp));
+        }
+        else if (!sprint && runBlend > 0 && !equipment.Guard && direction != Vector3.zero)
+        {
+            // Follow the animation back to walking without speeding up after a corner.
+            float ramp = Mathf.SmoothStep(walkSpeed, runSpeed, NextWalkBlend);
+            speed = Mathf.Max(walkSpeed, Mathf.Min(planarVelocity.magnitude, ramp));
+        }
         float depth = WaterAt(transform.position, out float level)
             ? Mathf.Clamp01((level - transform.position.y) / WaistDepth) : 0f;
         immersion = Mathf.MoveTowards(immersion, depth, 4f * Time.deltaTime);
         float drag = Mathf.SmoothStep(0f, 1f, immersion);
         speed = Mathf.Lerp(speed, walkSpeed * 0.48f, drag);
         if (equipment.Focused && !equipment.Attacking) speed *= focusSpeedMultiplier;
-        Vector3 target = direction * speed;
-        // Give the first step more acceleration without changing braking or top speeds.
-        float acceleration = Mathf.Lerp(30f, 14f, Mathf.Clamp01(planarVelocity.magnitude / walkSpeed));
-        planarVelocity = Vector3.MoveTowards(planarVelocity, target,
-            (target == Vector3.zero ? 24f : acceleration) * Time.deltaTime);
-        if (outsideCone || equipment.Guard) planarVelocity = Vector3.ClampMagnitude(planarVelocity, speed);
+        // Ease the speed change without slowing down steering or braking to a stop.
+        float currentSpeed = planarVelocity.magnitude;
+        if (direction != Vector3.zero && !equipment.Guard && (speed > walkSpeed || currentSpeed > walkSpeed))
+        {
+            float rate = Mathf.Abs(runSpeed - walkSpeed) / Mathf.Max(.01f, runTransitionSeconds);
+            speed = Mathf.MoveTowards(Mathf.Max(currentSpeed, walkSpeed), speed, rate * Time.deltaTime);
+        }
+        bool steerWalk = !stoppingRun && !sprint && !equipment.Guard && !equipment.Attacking &&
+            currentSpeed <= walkSpeed + .01f && motor.isGrounded;
+        if (!steerWalk || currentSpeed < .001f) walkAcceleration = Vector3.zero;
+        if (stoppingRun)
+        {
+            stopElapsed = Mathf.Min(runStopSeconds, stopElapsed + Time.deltaTime);
+            planarVelocity = stopVelocity * (1f - stopElapsed / runStopSeconds);
+            easingRunTurn = true;
+        }
+        else if (cornering)
+        {
+            // Speed is already eased above. Use the same heading for the stride and the curved path.
+            planarVelocity = Quaternion.Euler(0, aimYaw, 0) * Vector3.forward * speed;
+        }
+        else if (steerWalk)
+        {
+            // Blend both input axes together so adding a diagonal key bends the path.
+            bool braking = direction == Vector3.zero;
+            planarVelocity = Vector3.SmoothDamp(planarVelocity, direction * speed, ref walkAcceleration,
+                braking ? walkResponse * .7f : walkResponse);
+            if (braking && planarVelocity.sqrMagnitude < .0036f)
+                planarVelocity = walkAcceleration = Vector3.zero;
+        }
+        else
+        {
+            float acceleration = Mathf.Lerp(30f, 14f, Mathf.Clamp01(currentSpeed / walkSpeed));
+            planarVelocity = Vector3.MoveTowards(planarVelocity, direction * speed,
+                (direction == Vector3.zero ? 24f : acceleration) * Time.deltaTime);
+        }
+        if (equipment.Guard) planarVelocity = Vector3.ClampMagnitude(planarVelocity, speed);
         Vector3 guided = HouseInterior.Guide(transform, direction, planarVelocity * Time.deltaTime);
         Vector3 travel = tower ? DeckTravel(planarVelocity * Time.deltaTime) : SafeTravel(guided);
         FitDoorway(travel);
@@ -927,9 +1130,36 @@ public partial class PlayerController : MonoBehaviour
         verticalSpeed += Physics.gravity.y * Time.deltaTime;
         travel.y = verticalSpeed * Time.deltaTime;
         motor.Move(travel);
+        // Below the minimum move distance, finish planting the trailing foot.
+        if (stoppingRun && stopElapsed < runStopSeconds * .85f && Vector3.Dot(motor.velocity, stopVelocity) <= 0)
+        {
+            stoppingRun = false;
+            planarVelocity = Vector3.zero;
+        }
     }
 
-    private void UpdateAim()
+    private void UpdateAim(bool sprint, float travelYaw)
+    {
+        // The camera follows the mouse even when the feet follow the keyboard.
+        ReadMouseAim();
+        float goal = sprint ? travelYaw : mouseYaw;
+        if (sprint || State == MovementState.Running) easingRunTurn = true;
+        if (easingRunTurn)
+        {
+            // Carry angular momentum through changes of direction and Shift release.
+            aimYaw = Mathf.SmoothDampAngle(aimYaw, goal, ref turnVelocity,
+                runTurnSmoothing, aimDegreesPerSecond * 1.4f, Mathf.Min(Time.deltaTime, .05f));
+            if (Mathf.Abs(Mathf.DeltaAngle(aimYaw, goal)) < .5f && Mathf.Abs(turnVelocity) < 10f)
+            {
+                aimYaw = goal;
+                turnVelocity = 0;
+                easingRunTurn = false;
+            }
+        }
+        else aimYaw = Mathf.MoveTowardsAngle(aimYaw, goal, aimDegreesPerSecond * Time.deltaTime);
+    }
+
+    private void ReadMouseAim()
     {
         lookAhead = 0f;
         var mouse = Mouse.current;
@@ -951,8 +1181,21 @@ public partial class PlayerController : MonoBehaviour
         // Ease out all the way to the viewport boundary, including the corners.
         lookAhead = 1f - Mathf.Pow(1f - progress, 1.5f);
         if (delta.sqrMagnitude > 0.01f)
-            aimYaw = Mathf.MoveTowardsAngle(aimYaw, Mathf.Atan2(delta.x, delta.z)
-                * Mathf.Rad2Deg, aimDegreesPerSecond * Time.deltaTime);
+            mouseYaw = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
+    }
+
+    // Villagers use the same gait tuning as the player without sharing animation state.
+    internal void PoseVillager(VillageLegs gait, float aim, Vector3 velocity, float weight)
+    {
+        gait.ClipArms = weight;
+        gait.StrikePhase = walkStrikePhase;
+        gait.Refined = walkRefinements;
+        gait.HipSway = walkHipSway;
+        gait.Pose(aim, turnThreshold, true, velocity, walkSpeed, runSpeed, 0, 0, freeLook: true);
+        float look = gait.Facing + Mathf.Clamp(Mathf.DeltaAngle(gait.Facing, aim), -turnThreshold, turnThreshold);
+        gait.SteadyTorso(look, walkTorsoCalm * weight);
+        gait.LeanForward(look, walkSpineLean * weight);
+        gait.SteadyHead(look, walkHeadSteady * weight);
     }
 
     private void LateUpdate()
@@ -971,9 +1214,54 @@ public partial class PlayerController : MonoBehaviour
         else if (climbing) legs.Climb(tower, aimYaw, Mathf.Clamp(climbStep, firstStep, RailEnd), TopBlend, GripWeight);
         else
         {
+            legs.StopPhase = stoppingRun ? stopElapsed / runStopSeconds : 0;
+            legs.StopLead = stoppingRun ? planarVelocity * (.5f * (runStopSeconds - stopElapsed)) : Vector3.zero;
             legs.AttackWeight = equipment.AttackWeight;
-            legs.Pose(equipment.Facing(aimYaw), equipment.Guard || dialogue.Active ? 4f : turnThreshold, motor.isGrounded,
-                Vector3.ProjectOnPlane(motor.velocity, Vector3.up), walkSpeed, runSpeed, immersion, duck);
+            legs.HipRaise = runHipRaise;
+            legs.KneeOpen = runKneeOpen;
+            legs.BodySwing = runBodySwing;
+            legs.TwistCalm = runTwistCalm;
+            legs.HeadBack = runHeadBack;
+            legs.EarlyReach = runSwingLead;
+            legs.FootHang = runFootHang;
+            legs.SwingTime = runSwingTime;
+            legs.RunPhase = sprintLayer < 0 ? 0 : runAnimator.GetCurrentAnimatorStateInfo(sprintLayer).normalizedTime;
+            legs.ArmOpen = runArmOpen;
+            legs.Reshape = runClipAdjustments;
+            // Keep the procedural arm swing out of the Walking clip.
+            legs.ClipArms = walkWeight;
+            legs.StrikePhase = walkStrikePhase;
+            legs.Refined = walkRefinements;
+            legs.HipSway = walkHipSway;
+            bool freeLook = !equipment.Guard && !dialogue.Active && State == MovementState.Walking && !easingRunTurn;
+            legs.PlayerPose(equipment.Facing(aimYaw), equipment.Guard || dialogue.Active ? 4f : turnThreshold, motor.isGrounded,
+                Vector3.ProjectOnPlane(motor.velocity, Vector3.up), walkSpeed, runSpeed, immersion, duck,
+                State == MovementState.Running || easingRunTurn, Mathf.SmoothStep(0, 1, runBlend), runBank, runUprightDegrees, runStrideScale, runArmSwing, freeLook);
+            // Clip stabilization must respect the same twist limit as the procedural spine.
+            float walkLook = equipment.Facing(aimYaw);
+            if (freeLook)
+                walkLook = legs.Facing + Mathf.Clamp(Mathf.DeltaAngle(legs.Facing, walkLook), -turnThreshold, turnThreshold);
+            // Let the shoulders follow a quick glance with a little delay. The head
+            // still follows the cursor, and the hands follow the shoulders.
+            shoulderYaw = freeLook && walkWeight > .01f
+                ? Mathf.LerpAngle(shoulderYaw, walkLook, 1f - Mathf.Exp(-15f * Time.deltaTime))
+                : walkLook;
+            legs.SteadyTorso(shoulderYaw, walkTorsoCalm * walkWeight);
+            legs.LeanForward(shoulderYaw, walkSpineLean * walkWeight);
+            legs.SteadyHead(walkLook, walkHeadSteady * walkWeight);
+            legs.ScaleWalkSwing(shoulderYaw, (1f - baseWalkArmSwing) * walkWeight);
+            // Before the gear pose, so hands placed on a tool still land on it.
+            legs.TuckElbows(aimYaw, (elbowTuck + (runClipAdjustments ? runArmTuck * runBlend : 0)) * (1 - equipment.AttackWeight) * (1 - walkWeight));
+            if (walkLayer >= 0 && Time.deltaTime > 0)
+            {
+                // Keep Walking.fbx on the IK stride, including quicker sideways steps.
+                // Bound catch-up when entering a walk midway through a planted step.
+                float delta = Mathf.DeltaAngle(walkPhase * 360f, legs.WalkPhase * 360f) / 360f;
+                float limit = 2.25f * Time.deltaTime;
+                walkPhase = walkBlend < .1f ? legs.WalkPhase :
+                    Mathf.Repeat(walkPhase + Mathf.Clamp(delta, -limit, limit), 1f);
+                runAnimator.SetFloat("WalkPhase", walkPhase);
+            }
             if (!Whistling || !equipment.HasPickaxe) equipment.Pose(legs, aimYaw);
             if (gathering) PoseGather();
             if (Whistling)
@@ -987,7 +1275,8 @@ public partial class PlayerController : MonoBehaviour
         equipment.PositionLantern(horse, horse ? SaddleWeight : 0f, aboard,
             aboard ? Mathf.SmoothStep(0, 1, leaving ? 1f-hop : hop) : 0f);
         // Only smooth the look-ahead. The original anchor follows the player immediately.
-        Vector3 facing = Quaternion.Euler(0f, aimYaw, 0f) * Vector3.forward;
+        float cameraYaw = horse || aboard || climbing || gathering || passenger ? aimYaw : mouseYaw;
+        Vector3 facing = Quaternion.Euler(0f, cameraYaw, 0f) * Vector3.forward;
         Transform rig = view.transform;
         rideZoom = Mathf.Lerp(rideZoom, RideMotion.magnitude, 1f-Mathf.Exp(-5f*Time.deltaTime));
         mountZoom = Mathf.Lerp(mountZoom, horse ? SaddleWeight : 0, 1f-Mathf.Exp(-5f*Time.deltaTime));
@@ -1140,7 +1429,7 @@ internal sealed partial class VillageLegs
         elbowPhase = Mathf.Lerp(elbowPhase, armPhase, 1f - Mathf.Exp(-16f * dt));
 
         if (AttackWeight >= 1f) return;
-        float walking = 1f - AttackWeight;
+        float walking = (1f - AttackWeight) * (1f - ClipArms);
         Vector3 tiltAxis = Vector3.Cross(Vector3.up, lean);
         if (tiltAxis.sqrMagnitude > 0.00001f)
             spine.rotation = Quaternion.AngleAxis(walking * lean.magnitude * Mathf.Lerp(4f, 10f, gait),
@@ -1155,7 +1444,474 @@ internal sealed partial class VillageLegs
         rightElbow.rotation = Quaternion.AngleAxis(-bend + follow, right) * rightElbow.rotation;
     }
 
-    public void Pose(float aim, float threshold, bool grounded, Vector3 velocity, float walkSpeed, float runSpeed, float immersion, float duck)
+    Transform[] blendBones;
+    Quaternion[] clipRotations;
+    int lowFoot = -1;
+    Vector3 stepVelocity, passingLane;
+
+    internal float StopPhase;
+    internal float ClipArms, StrikePhase;
+    internal bool Refined;
+    internal float HipSway = 1;
+
+    // Tip the spine forward from the hips, leaving the head looking where it was.
+    internal void LeanForward(float aim, float degrees)
+    {
+        if (degrees <= 0) return;
+        Quaternion gaze = head.rotation;
+        spine.rotation = Quaternion.AngleAxis(degrees, Yaw(aim) * Vector3.right) * spine.rotation;
+        head.rotation = gaze;
+    }
+
+    // Hold the head over the walking line, facing ahead and level. Its nod is kept.
+    internal void SteadyHead(float aim, float amount)
+    {
+        if (amount <= 0) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward, right = Yaw(aim) * Vector3.right;
+        float off = Vector3.Dot(head.position - actor.position, right);
+        float reach = Mathf.Max(.01f, head.position.y - spine.position.y);
+        float lean = Mathf.Asin(Mathf.Clamp(off * amount / reach, -.3f, .3f)) * Mathf.Rad2Deg;
+        spine.rotation = Quaternion.AngleAxis(lean, forward) * spine.rotation;
+        Vector3 gaze = head.rotation * headFrame * Vector3.forward;
+        float nod = Mathf.Asin(Mathf.Clamp(gaze.y, -1, 1)) * Mathf.Rad2Deg;
+        Quaternion level = Yaw(aim) * Quaternion.Euler(-nod, 0, 0) * Quaternion.Inverse(headFrame);
+        head.rotation = Quaternion.Slerp(head.rotation, level, amount);
+    }
+
+    // Turn the shoulders back toward the road and stand the spine up over the hips,
+    // leaving the head looking where it was.
+    internal void SteadyTorso(float aim, float amount)
+    {
+        if (amount <= 0) return;
+        Quaternion gaze = head.rotation;
+        Vector3 forward = Yaw(aim) * Vector3.forward, right = Yaw(aim) * Vector3.right;
+        Vector3 across = Vector3.ProjectOnPlane(rightArm.position - leftArm.position, Vector3.up);
+        float turn = -Vector3.SignedAngle(right, across, Vector3.up) * amount;
+        spine.rotation = Yaw(turn * .5f) * spine.rotation;
+        chest.rotation = Yaw(turn * .5f) * chest.rotation;
+        Vector3 column = Vector3.ProjectOnPlane(neck.position - spine.position, forward);
+        float lean = -Vector3.SignedAngle(Vector3.up, column, forward) * amount;
+        spine.rotation = Quaternion.AngleAxis(lean, forward) * spine.rotation;
+        head.rotation = gaze;
+    }
+    internal float WalkPhase { get; private set; }
+    internal void SyncWalk(Animator animator, ref float walkPhase, float walkBlend, float sideWalk)
+    {
+        // Keep a relaxed arm rhythm. Only forward walking follows the footfall phase.
+        float sync = Mathf.DeltaAngle(walkPhase * 360, WalkPhase * 360) / 360f;
+        float cycles = Mathf.Lerp(Mathf.Clamp(1.15f + sync * 3f, .75f, 1.28f), .92f, sideWalk);
+        walkPhase = Mathf.Repeat(walkPhase + cycles * walkBlend * Time.deltaTime, 1f);
+        animator.SetFloat("WalkPhase", walkPhase);
+    }
+    internal Vector3 StopLead;
+    bool secondStopStep;
+
+    internal void PlayerPose(float aim, float threshold, bool grounded, Vector3 velocity,
+        float walkSpeed, float runSpeed, float immersion, float duck, bool turningFast, float blend, float bank, float upright, float stride, float armSwing, bool freeLook)
+    {
+        if (blend <= 0)
+        {
+            lowFoot = -1;
+            Pose(aim, threshold, grounded, velocity, walkSpeed, runSpeed, immersion, duck, turningFast, freeLook);
+            return;
+        }
+
+        // At full weight the imported clip supplies every stride, with no foot solves or ground rays.
+        if (blend >= 1)
+        {
+            stance = goal = aim;
+            planted = turning = false;
+            swing = -1;
+            steadyHeight = heightRate = waistLift = waistRate = 0f;
+            hipShift = shiftRate = Vector3.zero;
+            dropRate = swayRate = stepRise = riseRate = 0f;
+            drop = sway = 0;
+            pelvis.rotation = Yaw(aim - actor.eulerAngles.y) * pelvis.rotation;
+        }
+        else
+        {
+            // Fade only the procedural corrections out of the Animator pose.
+            if (!planted && lowFoot >= 0) next = 1 - lowFoot;
+            if (blendBones == null)
+            {
+                blendBones = new[] { pelvis, spine, chest, leftArm, rightArm, leftElbow, rightElbow,
+                    feet[0].hip, feet[0].knee, feet[0].ankle, feet[0].toes,
+                    feet[1].hip, feet[1].knee, feet[1].ankle, feet[1].toes };
+                clipRotations = new Quaternion[blendBones.Length];
+            }
+            Vector3 position = pelvis.position;
+            Quaternion rotation = Yaw(aim - actor.eulerAngles.y) * pelvis.rotation;
+            for (int i=1; i<blendBones.Length; i++)
+                if (blendBones[i]) clipRotations[i] = blendBones[i].localRotation;
+            Pose(aim, threshold, grounded, velocity, walkSpeed, runSpeed, immersion, duck, turningFast, freeLook);
+            pelvis.position = Vector3.Lerp(pelvis.position, position, blend);
+            pelvis.rotation = Quaternion.Slerp(pelvis.rotation, rotation, blend);
+            for (int i=1; i<blendBones.Length; i++)
+                if (blendBones[i]) blendBones[i].localRotation = Quaternion.Slerp(blendBones[i].localRotation, clipRotations[i], blend);
+        }
+        if (Reshape)
+        {
+            RetimeFeet(aim, blend);
+            // Read where the clip is in its stride before the legs are reshaped.
+            float step = Stride(aim);
+            StandTaller(aim, upright * blend);
+            ShortenStride(aim, stride, blend);
+            ReachEarly(aim, stride, blend);
+            StraightenLegs(blend);
+            CalmTwist(aim, blend);
+            SwingBody(aim, step, blend);
+            DrawHeadBack(aim, blend);
+            CalmArms(aim, armSwing, blend);
+            OpenElbows(blend);
+        }
+        spine.rotation = Quaternion.AngleAxis(-bank * blend, Yaw(aim) * Vector3.forward) * spine.rotation;
+        if (blend >= 1 && grounded)
+        {
+            int foot = feet[0].ankle.position.y < feet[1].ankle.position.y ? 0 : 1;
+            Vector3 ankle = feet[foot].ankle.position;
+            if (foot != lowFoot && ankle.y <= actor.position.y + .125f * scale)
+            {
+                if (lowFoot >= 0) Landed?.Invoke(ankle);
+                lowFoot = foot;
+            }
+        }
+        else lowFoot = -1;
+    }
+
+    // The run clip is pitched like a flat-out sprint. Share the correction between the
+    // hips, waist and chest so the back stays smooth, and leave the legs as animated.
+    void StandTaller(float aim, float degrees)
+    {
+        if (degrees <= 0) return;
+        Vector3 right = Yaw(aim) * Vector3.right;
+        Quaternion hips = Quaternion.AngleAxis(-degrees * .38f, right);
+        pelvis.rotation = hips * pelvis.rotation;
+        foreach (var foot in feet) foot.hip.rotation = Quaternion.Inverse(hips) * foot.hip.rotation;
+        spine.rotation = Quaternion.AngleAxis(-degrees * .38f, right) * spine.rotation;
+        chest.rotation = Quaternion.AngleAxis(-degrees * .24f, right) * chest.rotation;
+        // Keep the eyes on the road rather than tipping back with the shoulders.
+        if (head) head.rotation = Quaternion.AngleAxis(degrees * .25f, right) * head.rotation;
+    }
+
+    // Draw each ankle in towards its hip and tone down the back kick, bending the
+    // leg to suit. The clip is a sprint, which reaches much farther than a jog.
+    void ShortenStride(float aim, float stride, float blend)
+    {
+        if (blend <= 0 || stride >= 1) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward;
+        float standing = actor.position.y + .095f * scale;
+        foreach (var foot in feet)
+        {
+            Vector3 ankle = foot.ankle.position, target = ankle;
+            float reach = Vector3.Dot(ankle - foot.hip.position, forward);
+            target -= forward * (reach * (1 - stride) * blend);
+            // Lower a raised foot by half as much, so the heel does not fly up behind.
+            target.y -= Mathf.Max(0, ankle.y - standing) * (1 - stride) * .5f * blend;
+            Quaternion level = foot.ankle.rotation;
+            Bend(foot.hip, foot.knee, foot.ankle, target,
+                foot.knee.position - (foot.hip.position + ankle) * .5f);
+            foot.ankle.rotation = level;
+        }
+    }
+
+    // Draw each hand in towards where it would ride on an easy jog, low by the ribs,
+    // so the swing is smaller and the fists stay clear of the face.
+    void CalmArms(float aim, float swing, float blend)
+    {
+        if (blend <= 0 || swing >= 1) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward;
+        for (int i = 0; i < 2; i++)
+        {
+            Transform arm = i == 0 ? leftArm : rightArm, elbow = i == 0 ? leftElbow : rightElbow;
+            Transform wrist = i == 0 ? leftWrist : rightWrist;
+            Vector3 shoulder = arm.position, hand = wrist.position;
+            float length = Vector3.Distance(shoulder, elbow.position) + Vector3.Distance(elbow.position, hand);
+            Vector3 rest = shoulder + (Vector3.down * .62f + forward * .12f) * length;
+            // Only the fore-and-aft and up-and-down travel shrinks, not the width.
+            Vector3 travel = hand - rest;
+            Vector3 along = forward * Vector3.Dot(travel, forward) + Vector3.up * travel.y;
+            Vector3 target = hand - along * ((1 - swing) * blend);
+            Quaternion held = wrist.rotation;
+            Vector3 middle = (shoulder + hand) * .5f;
+            Bend(arm, elbow, wrist, target, elbow.position - middle);
+            wrist.rotation = held;
+        }
+    }
+
+    // Scale only the forward/backward arc, preserving the clip’s elbow and wrist rotations.
+    internal void ScaleWalkSwing(float facing, float reduction)
+    {
+        if (reduction <= 0f) return;
+        Vector3 right = Yaw(facing) * Vector3.right;
+        for (int i = 0; i < 2; i++)
+        {
+            Transform shoulder = i == 0 ? leftArm : rightArm;
+            Transform wrist = i == 0 ? leftWrist : rightWrist;
+            Vector3 arc = Vector3.ProjectOnPlane(wrist.position - shoulder.position, right);
+            float pitch = Vector3.SignedAngle(arc, Vector3.down, right);
+            shoulder.rotation = Quaternion.AngleAxis(pitch * reduction, right) * shoulder.rotation;
+        }
+    }
+
+    // Tuck the elbows while leaving room between the hands and hips.
+    internal void TuckElbows(float aim, float degrees)
+    {
+        if (degrees <= 0) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward;
+        for (int i = 0; i < 2; i++)
+        {
+            float inward = i == 0 ? degrees : -degrees;
+            Transform arm = i == 0 ? leftArm : rightArm, elbow = i == 0 ? leftElbow : rightElbow;
+            arm.rotation = Quaternion.AngleAxis(inward, forward) * arm.rotation;
+            elbow.rotation = Quaternion.AngleAxis(-inward * .7f, forward) * elbow.rotation;
+        }
+    }
+
+    internal float HipRaise { get; set; }
+    internal float KneeOpen { get; set; }
+    internal float BodySwing { get; set; }
+    float runLift;
+
+    // -1 with the right foot fully ahead, 1 with the left.
+    float Stride(float aim) => Mathf.Clamp(
+        Vector3.Dot(feet[0].ankle.position - feet[1].ankle.position, Yaw(aim) * Vector3.forward) / (.6f * scale), -1, 1);
+
+    // Carry the hips higher and open the free knee. The foot on the ground stays put,
+    // and the hips only rise as far as its leg can still reach.
+    void StraightenLegs(float blend)
+    {
+        if (blend <= 0) { runLift = 0; return; }
+        float standing = actor.position.y + .095f * scale, lift = HipRaise * scale;
+        foreach (var foot in feet)
+        {
+            Vector3 hip = foot.hip.position, ankle = foot.ankle.position;
+            float length = Vector3.Distance(hip, foot.knee.position) + Vector3.Distance(foot.knee.position, ankle);
+            Vector3 flat = Vector3.ProjectOnPlane(ankle - hip, Vector3.up);
+            float highest = Mathf.Sqrt(Mathf.Max(0, length * length * .97f - flat.sqrMagnitude));
+            float planted = 1 - Mathf.Clamp01((ankle.y - standing) / (.14f * scale));
+            float room = Mathf.Max(0, highest - (hip.y - ankle.y));
+            lift = Mathf.Min(lift, Mathf.Lerp(HipRaise * scale, room, planted));
+        }
+        runLift = Mathf.Lerp(runLift, lift, 1 - Mathf.Exp(-25 * Time.deltaTime));
+        Vector3 left = feet[0].ankle.position, right = feet[1].ankle.position;
+        pelvis.position += Vector3.up * (runLift * blend);
+        for (int i = 0; i < 2; i++)
+        {
+            var foot = feet[i];
+            Vector3 hip = foot.hip.position, ankle = i == 0 ? left : right, now = foot.ankle.position;
+            float length = Vector3.Distance(hip, foot.knee.position) + Vector3.Distance(foot.knee.position, now);
+            float raised = Mathf.Clamp01((ankle.y - standing) / (.22f * scale));
+            Vector3 reach = (ankle - hip) * (1 + KneeOpen * raised * blend);
+            Vector3 target = hip + Vector3.ClampMagnitude(reach, length * .985f);
+            target.y = Mathf.Max(target.y, Mathf.Min(ankle.y, standing));
+            Quaternion level = foot.ankle.rotation;
+            Bend(foot.hip, foot.knee, foot.ankle, target, foot.knee.position - (hip + now) * .5f);
+            foot.ankle.rotation = level;
+        }
+    }
+
+    internal float FootHang { get; set; }
+    internal float RunPhase { get; set; }
+    internal float SwingTime { get; set; }
+    internal bool Reshape { get; set; }
+    // How fast the run clip should play just now. Below one while a leg swings forward.
+    internal float ClipSpeed { get; private set; } = 1;
+
+    // One run cycle of each foot as the clip plays it, seen from its hip. It is learnt
+    // as he runs, so any clip can be retimed without sampling it ahead of time.
+    const int Slices = 32;
+    readonly Vector3[,] swingPath = new Vector3[2, Slices];
+    readonly Quaternion[,] swingTurn = new Quaternion[2, Slices];
+    readonly Vector3[,] swingKnee = new Vector3[2, Slices];
+    readonly bool[,] learnt = new bool[2, Slices];
+    readonly float[] landing = { -1, -1 };
+
+    // Each leg runs on its own clock. The last stretch before a landing is uneven, so
+    // the foot gets out in front early and comes down slowly, and the forward swing is
+    // given extra time. The stride gets longer by that much: nothing else is hurried,
+    // and a standing foot moves at the clip's own speed, so it does not skate.
+    const float Window = .34f;
+    const int Steps = 64;
+
+    void RetimeFeet(float aim, float blend)
+    {
+        ClipSpeed = 1;
+        if (blend <= 0 || FootHang <= 0) return;
+        // The path is only learnt at a full run; the retiming fades in on the way there.
+        bool full = blend >= .999f;
+        float weight = Mathf.InverseLerp(.4f, 1, blend);
+        float phase = Mathf.Repeat(RunPhase, 1);
+        Quaternion facing = Yaw(aim), local = Quaternion.Inverse(facing);
+        for (int i = 0; i < 2; i++)
+        {
+            var foot = feet[i];
+            Vector3 hip = foot.hip.position, ankle = foot.ankle.position;
+            if (full)
+            {
+                int slot = (int)(phase * Slices) % Slices;
+                Vector3 seen = local * (ankle - hip);
+                swingPath[i, slot] = learnt[i, slot] ? Vector3.Lerp(swingPath[i, slot], seen, .3f) : seen;
+                swingTurn[i, slot] = local * foot.ankle.rotation;
+                swingKnee[i, slot] = local * (foot.knee.position - (hip + ankle) * .5f);
+                if (!learnt[i, slot])
+                {
+                    learnt[i, slot] = true;
+                    landing[i] = FindLanding(i);
+                }
+            }
+            if (landing[i] < 0) continue;
+
+            // How long this leg's stride now takes, and how far through it the leg is.
+            float total = 0;
+            for (int n = 0; n < Steps; n++) total += StretchAt((n + .5f) / Steps) / Steps;
+            float left = Mathf.Repeat(phase - landing[i], 1) * total, since = 0;
+            for (int n = 0; n < Steps; n++)
+            {
+                float cost = StretchAt((n + .5f) / Steps) / Steps;
+                if (left <= cost) { since += left / cost / Steps; break; }
+                left -= cost; since += 1f / Steps;
+            }
+            ClipSpeed = Mathf.Lerp(1, 1 / total, weight);
+
+            float until = since - 1;
+            float warped = since;
+            if (until > -Window) warped += FootHang * Window * Mathf.Sin(Mathf.PI * (until + Window) / Window);
+            float at = Mathf.Repeat(landing[i] + warped, 1) * Slices - .5f;
+            int a = (Mathf.FloorToInt(at) + Slices) % Slices, b = (a + 1) % Slices;
+            float between = at - Mathf.Floor(at);
+            Vector3 target = hip + facing * Vector3.Lerp(swingPath[i, a], swingPath[i, b], between);
+            Vector3 bend = facing * (Vector3.Lerp(swingKnee[i, a], swingKnee[i, b], between) + Vector3.forward * .02f);
+            Quaternion level = foot.ankle.rotation;
+            Bend(foot.hip, foot.knee, foot.ankle, Vector3.Lerp(ankle, target, weight), bend);
+            foot.ankle.rotation = Quaternion.Slerp(level, facing * Quaternion.Slerp(swingTurn[i, a], swingTurn[i, b], between), weight);
+        }
+    }
+
+    // How much longer than in the clip the moment this far after a landing should last:
+    // more than one only where the foot would otherwise be rushed forward.
+    float StretchAt(float since)
+    {
+        float until = since - 1;
+        if (until <= -Window) return 1;
+        return 1 + SwingTime * Mathf.Max(0, FootHang * Mathf.PI * Mathf.Cos(Mathf.PI * (until + Window) / Window));
+    }
+    // The moment the foot first meets the ground after reaching farthest forward.
+    float FindLanding(int i)
+    {
+        int ahead = 0;
+        float lowest = float.PositiveInfinity;
+        for (int s = 0; s < Slices; s++)
+        {
+            if (!learnt[i, s]) return -1;
+            if (swingPath[i, s].z > swingPath[i, ahead].z) ahead = s;
+            lowest = Mathf.Min(lowest, swingPath[i, s].y);
+        }
+        for (int k = 0; k < Slices; k++)
+        {
+            int s = (ahead + k) % Slices;
+            if (swingPath[i, s].y < lowest + .05f * scale) return (s + .5f) / Slices;
+        }
+        return -1;
+    }
+
+    internal float EarlyReach { get; set; }
+    readonly float[] footReach = new float[2], swinging = new float[2];
+
+    // Push a foot that is on its way forward further along its path. The push is nothing
+    // at either end of the stride, so where it starts and where it lands are unchanged.
+    void ReachEarly(float aim, float stride, float blend)
+    {
+        if (blend <= 0 || EarlyReach <= 0) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward;
+        // The clip's feet travel about twice as far behind the hip as in front of it.
+        float front = .28f * scale * stride, back = -.55f * scale * stride;
+        float middle = (front + back) * .5f, half = (front - back) * .5f;
+        for (int i = 0; i < 2; i++)
+        {
+            var foot = feet[i];
+            Vector3 ankle = foot.ankle.position;
+            float reach = Vector3.Dot(ankle - foot.hip.position, forward);
+            // Only the swing moves forward under the hip; a planted foot travels back.
+            float ahead = reach > footReach[i] ? 1 : 0;
+            swinging[i] = Mathf.Lerp(swinging[i], ahead, 1 - Mathf.Exp(-30 * Time.deltaTime));
+            footReach[i] = reach;
+            float along = Mathf.Clamp((reach - middle) / half, -1, 1);
+            float push = EarlyReach * half * (1 - along * along) * swinging[i] * blend;
+            if (push <= 0) continue;
+            Quaternion level = foot.ankle.rotation;
+            Bend(foot.hip, foot.knee, foot.ankle, ankle + forward * push,
+                foot.knee.position - (foot.hip.position + ankle) * .5f);
+            foot.ankle.rotation = level;
+        }
+    }
+
+    internal float HeadBack { get; set; }
+
+    // Tip the neck back and the head forward by the same amount: the head slides
+    // in over the shoulders while the eyes stay where they were.
+    void DrawHeadBack(float aim, float blend)
+    {
+        float degrees = HeadBack * blend;
+        if (degrees <= 0 || !neck || !head) return;
+        Vector3 right = Yaw(aim) * Vector3.right;
+        Quaternion gaze = head.rotation;
+        neck.rotation = Quaternion.AngleAxis(-degrees, right) * neck.rotation;
+        head.rotation = gaze;
+    }
+
+    internal float TwistCalm { get; set; }
+
+    // Turn the shoulders part of the way back to face the road, leaving the head where it was.
+    void CalmTwist(float aim, float blend)
+    {
+        float amount = TwistCalm * blend;
+        if (amount <= 0) return;
+        Vector3 across = Vector3.ProjectOnPlane(rightArm.position - leftArm.position, Vector3.up);
+        float back = -Vector3.SignedAngle(Yaw(aim) * Vector3.right, across, Vector3.up) * amount;
+        Quaternion gaze = head ? head.rotation : Quaternion.identity;
+        spine.rotation = Yaw(back * .5f) * spine.rotation;
+        chest.rotation = Yaw(back * .5f) * chest.rotation;
+        if (head) head.rotation = gaze;
+    }
+
+    // Shoulders wind against the legs, with a little roll over the planted foot
+    // and a nod at each landing. The head stays facing the road.
+    void SwingBody(float aim, float step, float blend)
+    {
+        float amount = BodySwing * blend;
+        if (amount <= 0) return;
+        Vector3 forward = Yaw(aim) * Vector3.forward, right = Yaw(aim) * Vector3.right;
+        float twist = -step * amount;
+        float roll = step * amount * .2f;
+        float nod = (1 - Mathf.Abs(step)) * amount * .45f;
+        spine.rotation = Yaw(twist * .4f) * Quaternion.AngleAxis(roll, forward)
+            * Quaternion.AngleAxis(nod * .5f, right) * spine.rotation;
+        chest.rotation = Yaw(twist * .8f) * Quaternion.AngleAxis(nod * .5f, right) * chest.rotation;
+        if (head) head.rotation = Yaw(-twist) * Quaternion.AngleAxis(-roll, forward)
+            * Quaternion.AngleAxis(-nod * .7f, right) * head.rotation;
+    }
+
+    internal float ArmOpen { get; set; }
+
+    // Unfold each forearm part of the way towards the line of the upper arm.
+    void OpenElbows(float blend)
+    {
+        float amount = ArmOpen * blend;
+        if (amount <= 0) return;
+        for (int i = 0; i < 2; i++)
+        {
+            Transform arm = i == 0 ? leftArm : rightArm, elbow = i == 0 ? leftElbow : rightElbow;
+            Transform wrist = i == 0 ? leftWrist : rightWrist;
+            Quaternion straight = Quaternion.FromToRotation(wrist.position - elbow.position, elbow.position - arm.position);
+            elbow.rotation = Quaternion.Slerp(Quaternion.identity, straight, amount) * elbow.rotation;
+        }
+    }
+
+    Vector3 hipShift, shiftRate;
+    float steadyHeight, heightRate, waistLift, waistRate;
+    float dropRate, swayRate, stepRise, riseRate;
+
+    public void Pose(float aim, float threshold, bool grounded, Vector3 velocity, float walkSpeed, float runSpeed, float immersion, float duck, bool running = false, bool freeLook = false)
     {
         float dt = Time.deltaTime;
         float speed = velocity.magnitude;
@@ -1166,14 +1922,35 @@ internal sealed partial class VillageLegs
         // Slow steps are also shorter ones, and so are sideways ones.
         float along = moving ? Mathf.Abs(Vector3.Dot(velocity / speed, Yaw(stance) * Vector3.forward)) : 1f;
         float stride = Mathf.Lerp(Mathf.Lerp(0.5f, 0.76f, speed / walkSpeed), 0.98f, gait) * Mathf.Lerp(0.62f, 1f, along) * scale;
+        float refine = Refined && moving ? 1f - gait : 0f;
+        stride *= 1f + (.11f - .17f * along) * refine;
         float cadence = Mathf.Clamp(stride / Mathf.Max(speed, 0.1f), 0.19f, 0.46f + 0.13f * immersion);
+        // Filter contact jitter before extrapolating the next footfall.
+        stepVelocity = planted && moving ? Vector3.Lerp(stepVelocity, velocity, 1f - Mathf.Exp(-22f * dt)) : velocity;
+        Vector3 across = Yaw(stance) * Vector3.right;
+
+        float sideFraction = moving ? Mathf.Abs(Vector3.Dot(velocity / speed, across)) : 0f;
+        float strafe = StopPhase > 0 ? 0 : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.15f, .78f, sideFraction));
+
         float yawError = Mathf.DeltaAngle(stance, aim);
         bool startPivot = !turning && Mathf.Abs(yawError) > threshold;
         if (startPivot) turning = true;
-        if (moving || turning) goal = aim;
+        // Let the player glance around mid-stride just as when standing.
+        // Once a pivot begins, follow the aim until the feet catch up.
+        if (turning || (moving && !freeLook)) goal = aim;
+        else if (moving && freeLook && speed > .18f)
+        {
+            // A glance should not redirect the stride. When walking into the gaze,
+            // let the feet settle onto the travel line even inside the idle dead zone.
+            float travelYaw = Mathf.Atan2(velocity.x, velocity.z) * Mathf.Rad2Deg;
+            float difference = Mathf.Abs(Mathf.DeltaAngle(aim, travelYaw));
+            float align = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(8f, 23f, difference));
+            goal = Mathf.LerpAngle(goal, travelYaw, align * (1f - Mathf.Exp(-14f * dt)));
+        }
         float pivot = Mathf.InverseLerp(8f, 55f, Mathf.Abs(Mathf.DeltaAngle(stance, goal)));
-        float turnRate = 280f;
+        float turnRate = running ? 720f : 280f;
         cadence = Mathf.Lerp(moving ? cadence : 0.18f, 0.145f, pivot);
+        if (StopPhase <= 0) secondStopStep = false;
         if (swing < 0 && !moving && startPivot)
             next = yawError > 0f ? 1 : 0;
         stance = Mathf.MoveTowardsAngle(stance, goal, turnRate * dt);
@@ -1187,12 +1964,16 @@ internal sealed partial class VillageLegs
         {
             planted = false;
             swing = -1;
+            steadyHeight = heightRate = waistLift = waistRate = 0f;
+            hipShift = shiftRate = Vector3.zero;
+            dropRate = swayRate = stepRise = riseRate = 0f;
             drop = sway = armPhase = elbowPhase = motion = 0;
             lean = Vector3.zero;
             return;
         }
         if (!planted)
         {
+            steadyHeight = heightRate = waistLift = waistRate = 0f;
             foreach (var f in feet)
                 Target(f, stance, Vector3.zero, out f.point, out f.rotation);
             planted = true;
@@ -1206,7 +1987,7 @@ internal sealed partial class VillageLegs
                 Foot f = feet[index];
                 float landing = Mathf.MoveTowardsAngle(stance, goal, 65f);
                 Target(f, landing, Vector3.zero, out var home, out var rot);
-                if (!moving && Vector3.Distance(home, f.point) < 0.055f * scale &&
+                if (StopPhase <= 0 && !moving && Vector3.Distance(home, f.point) < 0.055f * scale &&
                     Quaternion.Angle(f.rotation, rot) < 14f) continue;
                 swing = index;
                 next = 1 - index;
@@ -1228,52 +2009,117 @@ internal sealed partial class VillageLegs
             // Finish the swing early if a turn pulls the support hip away from its foot.
             Foot support = feet[1 - swing];
             Vector3 offset = Vector3.ProjectOnPlane(support.hip.position - support.point, Vector3.up);
-            float extension = Mathf.InverseLerp(Mathf.Lerp(0.44f, 0.56f, gait), Mathf.Lerp(0.58f, 0.7f, gait),
+            float extension = Mathf.InverseLerp(Mathf.Lerp(0.39f, 0.56f, gait), Mathf.Lerp(0.51f, 0.7f, gait),
                 offset.magnitude / scale);
             float tension = Mathf.InverseLerp(38f, 74f,
                 Quaternion.Angle(support.rotation, Yaw(stance) * support.bind));
-            f.time = phase * f.duration + dt * (1f + Mathf.Max(extension, tension));
+            float hurry = Refined && moving ? Mathf.Lerp(.45f, 1f, gait) : 1f;
+            // After a reversal both feet can be trailing. Shorten just the recovery
+            // step so the planted leg can lift before the knee straightens fully.
+            float recovery = 0f;
+            float recoveryWeight = StopPhase <= 0f && moving ? Mathf.Max(strafe, 1f - gait) : strafe;
+            if (recoveryWeight > 0f)
+            {
+                float trailing = Vector3.Dot(offset, velocity / speed);
+                float predicted = trailing + speed * f.duration * (1f - phase);
+                float urgency = Mathf.InverseLerp(.45f, .77f, predicted / scale);
+                recovery = recoveryWeight * Mathf.SmoothStep(0f, 1f, urgency);
+            }
+            f.time = phase * f.duration + dt * (1f + Mathf.Max(recovery, Mathf.Max(extension, tension) * hurry));
             float t = Mathf.Clamp01(f.time / f.duration);
+            // A quick braking step followed by a shorter gathering step.
+            if (StopPhase > 0)
+            {
+                t = secondStopStep ? Mathf.InverseLerp(.42f, 1f, StopPhase) : Mathf.Clamp01(StopPhase / .42f);
+                f.time = t * f.duration;
+                if (t >= 1) secondStopStep = true;
+            }
             stepPhase = t;
             float blend = Mathf.SmoothStep(0, 1, t);
             float remaining = Mathf.Max(0, f.duration - f.time);
             float landing = Mathf.MoveTowardsAngle(stance, goal, remaining * turnRate);
-            Vector3 lead = Vector3.ClampMagnitude(velocity * (remaining + Mathf.Lerp(0.5f, 0.24f, pivot) * cadence), stride * 1.5f);
+            float leadTime = remaining / (1f + recovery);
+            Vector3 lead = Vector3.ClampMagnitude(stepVelocity * (leadTime + Mathf.Lerp(0.5f, 0.24f, pivot) * cadence), stride * 1.5f);
+            if (StopPhase > 0) lead = StopLead;
+            else lead = Vector3.ClampMagnitude(lead, speed * remaining + (.26f + .065f * refine * along) * scale);
+            Vector3 outward = Yaw(landing) * Vector3.right * Mathf.Sign(f.home.x);
+            lead -= outward * (.028f * scale * refine);
+            Vector3 lane = Vector3.zero;
+            if (strafe > 0f)
+            {
+                // Keep the left foot ahead and the right behind even when reversing sideways.
+                // On diagonals, separate the tracks perpendicular to the direction of travel.
+                Vector3 travel = velocity / speed;
+                Vector3 stagger = -Mathf.Sign(f.home.x) * (Yaw(landing) * Vector3.forward);
+                Vector3 diagonal = Vector3.ProjectOnPlane(outward, travel).normalized;
+                float diagonalWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.18f, .55f, along));
+                // Keep the crossing arc continuous as the diagonal switches sides.
+                // Normalizing a near-cancelling blend used to whip the ankle across the body.
+                lane = Vector3.Lerp(stagger, diagonal, diagonalWeight)
+                    + outward * (diagonalWeight * (1f - diagonalWeight));
+                // Predict from the moving body so a late footfall cannot drag the next one back.
+                Vector3 track = Vector3.Lerp(outward * .10f, Vector3.zero, diagonalWeight) + lane * .13f;
+                Vector3 advance = Vector3.Lerp(stepVelocity, velocity, .65f) *
+                    (remaining / (1f + recovery) + Mathf.Min(.5f * cadence, .15f));
+                lead = Vector3.Lerp(lead, advance + track * scale - outward * Mathf.Abs(f.home.x), strafe);
+            }
             Target(f, landing, lead, out var end, out var endRotation);
             // Commit to the landing late in the swing to prevent last-frame sliding.
             float tracking = phase <= 0f ? 1f : (1f - Mathf.Exp(-32f * dt)) *
                 (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.65f, 1f, t)));
+            if (strafe > 0f && Vector3.Dot(f.end - actor.position, velocity) < 0f)
+            {
+                float retarget = (1f - Mathf.Exp(-42f * dt)) *
+                    (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.72f, 1f, t)));
+                tracking = Mathf.Max(tracking, strafe * retarget);
+            }
             f.end = Vector3.Lerp(f.end, end, tracking);
             f.endRotation = Quaternion.Slerp(f.endRotation, endRotation, tracking);
             // An abrupt stop or reversal can leave the predicted landing too far away.
             // Retarget only the airborne foot, leaving the planted foot fixed in world space.
             Vector3 anchor = actor.position + Yaw(landing) * f.home;
             Vector3 error = Vector3.ProjectOnPlane(f.end - anchor, Vector3.up);
-            float maxLead = remaining * speed + Mathf.Lerp(Mathf.Lerp(0.42f, 0.54f, gait), 0.24f, pivot) * scale;
+            float maxLead = remaining * speed + Mathf.Lerp(Mathf.Lerp(0.36f, 0.54f, gait), 0.24f, pivot) * scale;
             if (error.magnitude > maxLead)
-                Target(f, landing, error.normalized * maxLead, out f.end, out f.endRotation);
+            {
+                Target(f, landing, error.normalized * maxLead, out var closer, out var closerRotation);
+                f.end = Vector3.MoveTowards(f.end, closer, dt * 3f);
+                f.endRotation = Quaternion.RotateTowards(f.endRotation, closerRotation, dt * 360f);
+            }
             float arc = 4f * t * (1f - t);
             lift = arc * arc;
             // The foot comes up early, tucked behind, then skims forward to the heel strike.
             float early = Mathf.Pow(t, .78f);
             float rise = 4f * early * (1f - early);
             float height = moving ? Mathf.Lerp(0.07f, 0.25f, gait) + 0.09f * immersion : 0.075f;
+            // The heel kicks up behind, so the swinging knee folds as a walking one does.
+            if (Refined && moving) height += .025f * (1f - gait);
+            height *= 1f - .4f * strafe;
+            if (StopPhase > 0) height = Mathf.Lerp(.115f, .055f, StopPhase);
             f.point = Vector3.Lerp(f.start, f.end, blend) + Vector3.up * (rise * rise * scale * height);
+            Vector3 desiredLane = Vector3.Lerp(outward, lane, strafe);
+            passingLane = phase <= 0f ? desiredLane : Vector3.Lerp(
+                passingLane, desiredLane, 1f - Mathf.Exp(-15f * dt));
+            float clearance = Vector3.Dot(f.point - support.point, passingLane);
+            float extra = Mathf.Clamp(.245f * scale - clearance, 0f, .23f * scale);
+            f.point += passingLane * (extra * lift);
             f.rotation = Quaternion.Slerp(f.startRotation, f.endRotation, blend);
         }
-        for (int i = 0; i < 2; i++) RollFoot(feet[i], i == swing, stepPhase, velocity, walkSpeed, moving, dt);
+        for (int i = 0; i < 2; i++) RollFoot(feet[i], i == swing, stepPhase, stepVelocity, walkSpeed, moving, dt);
 
         UpperBody(stance + twist, velocity, walkSpeed, stepPhase, dt);
+        // Left foot strikes at StrikePhase in the clip, the right half a cycle later.
+        if (swing >= 0) WalkPhase = Mathf.Repeat(StrikePhase + (swing == 0 ? -.5f : 0f) + .5f * stepPhase, 1f);
         if (stepPhase >= 1f)
         {
             // Small shuffles while standing or turning on the spot stay quiet.
-            if (moving) Landed?.Invoke(feet[swing].point);
+            if (moving || StopPhase > 0) Landed?.Invoke(feet[swing].point);
             swing = -1;
         }
 
         // Transfer weight toward the planted foot and rise through mid-stride.
-        float lateral = (swing == 0 ? 1f : -1f) * lift * Mathf.Lerp(0.045f, 0.022f, gait);
-        sway = Mathf.Lerp(sway, lateral, 1f - Mathf.Exp(-22f * dt));
+        float lateral = (swing == 0 ? 1f : -1f) * lift * Mathf.Lerp(0.045f, 0.022f, gait) * (Refined ? HipSway : 1f);
+        if (dt > 0f) sway = Mathf.SmoothDamp(sway, lateral, ref swayRate, .085f, Mathf.Infinity, dt);
         pelvis.position += Yaw(stance) * Vector3.right * (sway * scale);
         // Lead each step with its hip, and let that hip sink while its leg swings.
         float tilt = sway * Mathf.Lerp(85f, 150f, gait);
@@ -1281,23 +2127,72 @@ internal sealed partial class VillageLegs
             * Yaw(-armPhase * Mathf.Lerp(6f, 9f, gait));
         pelvis.rotation = hips * pelvis.rotation;
         spine.rotation = Quaternion.Inverse(hips) * spine.rotation;
-        float desired = (moving ? Mathf.Lerp(0.045f, 0.1f, gait) : 0.025f) * scale;
+        // Shift weight toward an overextended foot during a change of direction.
+        // Opposing pulls cancel when the feet are already balanced around the hips.
+        Vector3 balance = Vector3.zero;
+        float weightShift = Mathf.Max(strafe, refine * .55f);
+        if (weightShift > 0f)
+        {
+            foreach (Foot foot in feet)
+            {
+                Vector3 pull = Vector3.ProjectOnPlane(foot.ankleAt - foot.hip.position, Vector3.up);
+                balance += pull - Vector3.ClampMagnitude(pull, .34f * scale);
+            }
+            balance = Vector3.ClampMagnitude(balance, .095f * scale) * weightShift;
+        }
+        if (dt > 0f) hipShift = Vector3.SmoothDamp(hipShift, balance, ref shiftRate,
+            .095f, .7f * scale, dt);
+        pelvis.position += hipShift;
+        float desired = (moving ? Mathf.Lerp(Refined ? 0.026f : 0.045f, 0.1f, gait) : 0.025f) * scale;
         foreach (Foot f in feet)
         {
             float reach = Vector3.Distance(f.hip.position, f.knee.position)
                         + Vector3.Distance(f.knee.position, f.ankle.position);
+            // Reserve knee flexion so the solver never flicks through full extension.
+            reach -= .022f * scale;
             Vector3 delta = f.hip.position - f.ankleAt;
             float planar = delta.x * delta.x + delta.z * delta.z;
             desired = Mathf.Max(desired, delta.y - Mathf.Sqrt(Mathf.Max(0, reach * reach - planar)));
         }
         desired = Mathf.Max(desired, duck * .27f * scale);
-        drop = Mathf.Lerp(drop, Mathf.Min(desired, (0.24f + duck * .05f) * scale), 1 - Mathf.Exp(-24 * dt));
-        pelvis.position -= Vector3.up * (drop - lift * Mathf.Lerp(0.03f, 0.055f, gait) * scale);
+        // Filter the rise itself so a reversal through zero speed cannot pop the hips up.
+        float bob = lift * Mathf.Lerp(.015f, .055f, gait) * scale * (1f - .5f * strafe);
+        if (dt > 0f) stepRise = Mathf.SmoothDamp(stepRise, bob, ref riseRate, .065f, Mathf.Infinity, dt);
+        float floorDrop = Mathf.Min(desired, (.24f + duck * .05f) * scale);
+        // Ease the whole weight transfer, including the rise after toe-off.
+        // Leave a small knee reserve instead of snapping to each new reach limit.
+        if (dt > 0f)
+            drop = Mathf.SmoothDamp(drop, floorDrop + stepRise, ref dropRate, .135f, .7f * scale, dt);
+        drop = Mathf.Max(drop, floorDrop + stepRise - .032f * scale);
+        pelvis.position -= Vector3.up * (drop - stepRise);
+        if (dt > 0f)
+        {
+            // Keep the visual hips at a steady height relative to the character root.
+            // A little extra knee bend absorbs the stride while foot targets stay planted.
+            float height = pelvis.position.y - actor.position.y;
+            if (steadyHeight == 0f) steadyHeight = height;
+            float cushion = Mathf.Clamp01(speed / walkSpeed) * (1f - gait);
+            float target = height - .018f * scale * cushion;
+            steadyHeight = Mathf.SmoothDamp(steadyHeight, target, ref heightRate, .19f, .45f * scale, dt);
+            float maxHeight = height + drop - stepRise - floorDrop + .04f * scale;
+            if (steadyHeight > maxHeight)
+            {
+                waistLift = Mathf.Min(.032f * scale, waistLift + steadyHeight - maxHeight);
+                steadyHeight = maxHeight;
+                heightRate = Mathf.Min(0f, heightRate);
+            }
+            pelvis.position += Vector3.up * (steadyHeight - height);
+            // Absorb a short reach correction at the waist instead of passing the
+            // entire dip and weight shift on to the chest, hands and head.
+            waistLift = Mathf.SmoothDamp(waistLift, 0f, ref waistRate, .115f, Mathf.Infinity, dt);
+            spine.position += Vector3.up * waistLift - hipShift * .55f;
+        }
         foreach (Foot f in feet)
         {
             Vector3 toe = (f.rotation * Quaternion.Inverse(f.bind)) * Vector3.forward;
             Vector3 kneeDirection = Vector3.Slerp(Yaw(stance) * Vector3.forward,
                 Vector3.ProjectOnPlane(toe, Vector3.up).normalized, 0.35f);
+            kneeDirection += across * (Mathf.Sign(f.home.x) * .09f * strafe);
             Bend(f.hip, f.knee, f.ankle, f.ankleAt, kneeDirection);
             f.ankle.rotation = f.rolled;
             if (!f.toes) continue;
@@ -1316,7 +2211,7 @@ internal sealed partial class VillageLegs
     {
         Vector3 toe = f.rotation * Quaternion.Inverse(f.bind) * Vector3.forward;
         Vector3 up = f.rotation * Quaternion.Inverse(f.bind) * Vector3.up;
-        float strike = Mathf.Lerp(19f, 9f, gait), push = Mathf.Lerp(27f, 32f, gait);
+        float strike = Mathf.Lerp(19f, 9f, gait), push = Mathf.Lerp(Refined ? 36f : 27f, 32f, gait);
         float target = 0;
         if (moving && swing >= 0)
         {
@@ -1780,7 +2675,3 @@ internal sealed partial class VillageLegs
 
     }
 }
-
-
-
-

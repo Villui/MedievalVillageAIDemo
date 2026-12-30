@@ -34,6 +34,9 @@ public sealed class VillagePopulation : MonoBehaviour
     {
         public Transform actor;
         public VillageLegs gait;
+        public Animator animator;
+        public int layer, armLayer;
+        public float blend, phase, sideWalk;
         public Vector2 from, to;
         public Vector3 velocity;
         public float speed, pace, timer, blocked, glance, look;
@@ -66,10 +69,14 @@ public sealed class VillagePopulation : MonoBehaviour
             (trader-player).sqrMagnitude <= 3.55f*3.55f && PlayerController.Faces(player,yaw,trader);
     }
 
-    Transform Resident(GameObject prefab, Vector3 position, Vector2 heading)
+    PlayerController player;
+    RuntimeAnimatorController walkingController;
+
+    Transform Resident(GameObject prefab, Vector3 position, Vector2 heading, bool walker = false)
     {
         var actor = Instantiate(prefab, position, Quaternion.LookRotation(World(heading)), group.transform).transform;
         var animator = actor.GetComponent<Animator>();
+        if (walker && walkingController) animator.runtimeAnimatorController = walkingController;
         animator.applyRootMotion = false;
         animator.speed = Range(.93f, 1.06f);
         animator.Play("Base Layer.Idle", 0, Range(0, 1));
@@ -184,6 +191,8 @@ public sealed class VillagePopulation : MonoBehaviour
         }
         group = new GameObject("Village residents");
         SceneManager.MoveGameObjectToScene(group, gameObject.scene);
+        player = GetComponent<PlayerController>();
+        walkingController = Resources.Load<RuntimeAnimatorController>("VillageCombat");
         Populate();
     }
 
@@ -218,8 +227,10 @@ public sealed class VillagePopulation : MonoBehaviour
             Vector2 a = Roads[road][index], b = Roads[road][index + direction];
             Vector2 heading = (b-a).normalized;
             if (!Project(a + Right(heading) * .28f, out var position)) continue;
-            var actor = Resident(i % 2 == 0 ? female : male, position, heading);
+            var actor = Resident(i % 2 == 0 ? female : male, position, heading, true);
+            var animator = actor.GetComponent<Animator>();
             walkers.Add(new Walker {
+                animator = animator, layer = animator.GetLayerIndex("Walk"), armLayer = animator.GetLayerIndex("Walk Arms"),
                 actor = actor, gait = new VillageLegs(actor, null), from = a, to = b,
                 pace = Range(.91f, 1.09f), timer = i % 3 == 1 ? Duration(idleSeconds) : Range(4, 15), resting = i % 3 == 1
             });
@@ -449,7 +460,19 @@ public sealed class VillagePopulation : MonoBehaviour
         if (dt <= 0) return;
         foreach (var stall in stalls) Tend(stall, dt);
         Encounters();
-        foreach (var w in walkers) if (w.actor) Advance(w, dt);
+        foreach (var w in walkers)
+        {
+            if (!w.actor) continue;
+            Advance(w, dt);
+            if (w.layer < 0 || !player) continue;
+            float moving = Mathf.Clamp01(w.velocity.magnitude / (.8f * walkingSpeed));
+            w.blend = Mathf.MoveTowards(w.blend, moving, dt / .22f);
+            float lateral = Mathf.Abs(Vector3.Dot(w.velocity, Quaternion.Euler(0,w.gait.Facing,0) * Vector3.right));
+            w.sideWalk = Mathf.Lerp(w.sideWalk, Mathf.Clamp01(lateral / walkingSpeed), 1f - Mathf.Exp(-10f * dt));
+            float weight = Mathf.SmoothStep(0, 1, w.blend) * (1f - .65f * w.sideWalk);
+            w.animator.SetLayerWeight(w.layer, weight);
+            if (w.armLayer >= 0) w.animator.SetLayerWeight(w.armLayer, weight);
+        }
     }
 
     void LateUpdate()
@@ -458,7 +481,13 @@ public sealed class VillagePopulation : MonoBehaviour
         foreach (var w in walkers)
         {
             if (!w.actor) continue;
-            w.gait.Pose(w.actor.eulerAngles.y + w.look, 38, true, w.velocity, 1.5f, 3f, 0, 0);
+            float aim = w.actor.eulerAngles.y + w.look;
+            if (!player) w.gait.Pose(aim, 45, true, w.velocity, 1.5f, 3f, 0, 0, freeLook: true);
+            else
+            {
+                player.PoseVillager(w.gait, aim, w.velocity, Mathf.SmoothStep(0, 1, w.blend));
+                if (w.layer >= 0) w.gait.SyncWalk(w.animator, ref w.phase, w.blend, w.sideWalk);
+            }
         }
     }
 

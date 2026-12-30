@@ -45,6 +45,11 @@ public sealed class VillageSpeaker : MonoBehaviour
         };
     }
 
+    void Start()
+    {
+        if (displayName == "Astrid") IslandHuntress.EquipKnife(transform);
+    }
+
     void OnEnable()
     {
         Prompt = "E   ·   Talk to " + displayName;

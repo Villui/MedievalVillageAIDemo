@@ -96,6 +96,65 @@ public sealed class WaterContactEffects : MonoBehaviour
         cursor = (cursor + 1) % Capacity;
     }
 
+    ParticleSystem spray;
+    Material sprayMaterial;
+
+    // A kick can disturb the surface without travelling far enough to leave a wake.
+    internal void EmitKick(Vector3 contact, float strength)
+    {
+        if (!isActiveAndEnabled || !surface || !Level(contact, out float y)
+            || contact.y > y + .07f || contact.y < y - .55f) return;
+        contact.y = y;
+        float kick = Mathf.Clamp01(strength);
+        Emit(contact, .07f + .07f * kick, .78f, .52f, 1.12f, 3f * kick * kick);
+        if (kick >= .45f) Splash(contact, Mathf.InverseLerp(.45f, 1f, kick));
+    }
+
+    void Splash(Vector3 center, float power)
+    {
+        if (!spray)
+        {
+            var shader = Resources.Load<Shader>("GallopTrail");
+            if (!shader) return;
+            var holder = new GameObject("Shallow water droplets");
+            holder.transform.SetParent(transform, false);
+            holder.transform.position = center;
+            spray = holder.AddComponent<ParticleSystem>();
+            spray.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = spray.main;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 48;
+            main.gravityModifier = 1;
+            var emission = spray.emission;
+            emission.enabled = false;
+            var shape = spray.shape;
+            shape.enabled = false;
+            var renderer = holder.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = sprayMaterial = new Material(shader) { renderQueue = 3100 };
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.lengthScale = 1.15f;
+            renderer.velocityScale = .012f;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            spray.Play();
+        }
+        int count = 3 + Mathf.RoundToInt(11 * power);
+        float angle = Vary(0, 360);
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 radial = Quaternion.Euler(0, angle + i * 137.5f, 0) * Vector3.forward;
+            float lift = Vary(.75f, 1.15f) * (1.1f + .94f * power);
+            spray.Emit(new ParticleSystem.EmitParams {
+                position = center + radial * Vary(.065f, .16f) + Vector3.up * .01f,
+                velocity = radial * Vary(.32f, .85f + power * .5f) + Vector3.up * lift,
+                startSize = Vary(.024f, .044f) * (1 + power * .4f),
+                startColor = new Color(.59f, .84f, 1f, .78f),
+                startLifetime = 2 * lift / Mathf.Max(1f, -Physics.gravity.y)
+            }, 1);
+        }
+    }
+
     enum Kind { Prop, Walker, Hull, Blade }
 
     void Sample(Object key, Vector3 bottom, float height, float radius, Kind kind)
@@ -281,6 +340,7 @@ public sealed class WaterContactEffects : MonoBehaviour
 
     void OnDestroy()
     {
+        if (sprayMaterial) Destroy(sprayMaterial);
         commands?.Release();
         if (mask) { mask.Release(); Destroy(mask); }
         if (mesh) Destroy(mesh);
